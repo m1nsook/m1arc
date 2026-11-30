@@ -114,7 +114,7 @@ export function M1Preview() {
     {m.tabs?.length?<Tabs value={tab} onValueChange={x=>{setTabs(prev=>({...prev,[m.id]:x}));setHighlight("")}}><TabsList className="arc-tabs">{m.tabs.map(t=><TabsTrigger key={t.id} value={t.id}>{t.label.toUpperCase()}</TabsTrigger>)}</TabsList><TabsContent value={tab} className="arc-tab-content">{groups.map(g=><section key={g}><Heading>{g.toUpperCase()}</Heading>{rows.filter(s=>(s.group??"General")===g).map(renderSetting)}<Button className="arc-group-reset" variant="ghost" size="sm" onClick={()=>{setResetGroup(g);setModal("reset")}}>Reset group</Button></section>)}</TabsContent></Tabs>:groups.map(g=><section key={g}><Heading>{g.toUpperCase()}</Heading>{rows.filter(s=>(s.group??"General")===g).map(renderSetting)}<Button className="arc-group-reset" variant="ghost" size="sm" onClick={()=>{setResetGroup(g);setModal("reset")}}>Reset group</Button></section>)}</>
   }
   return <div className="not-prose arc-preview-wrap" ref={root}>
-    <div className="arc-preview-caption"><span>INTERACTIVE DEMO · 1.1.0 DEVELOPMENT PREVIEW</span><Badge>Browser only</Badge></div>
+    <div className="arc-preview-caption"><span>INTERACTIVE DEMO · M1 ARC 1.1.0</span><Badge>Browser only</Badge></div>
     <div className="arc-preview" data-ready={ready} data-arc-theme={dark?"dark":"light"}>
       <header className="arc-toolbar"><div className="arc-brand"><Icon name="settings"/> M1 ARC <b>//</b> <span>CONTROL PANEL</span></div><div className="arc-toolbar-actions">
         <Button variant="outline" size="sm" title="Toggle theme" aria-label="Toggle preview theme" onClick={()=>setDark(!dark)}><Icon name={dark?"sun":"moon"}/></Button>

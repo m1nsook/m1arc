@@ -59,7 +59,7 @@ are *manifest metadata*, not extra native RTTI parameters.
 
 ## Compatibility and schema refresh
 
-The native declarations are unchanged between 1.0.10 and the 1.1.0 development branch. Existing file-backed mods can keep their IDs and typed getter/setter calls. Tabs, author metadata and conditional presentation are declared in JSON, not in extra native function parameters.
+The native declarations are unchanged between 1.0.10 and 1.1.0. Existing file-backed mods can keep their IDs and typed getter/setter calls. Tabs, author metadata and conditional presentation are declared in JSON, not in extra native function parameters.
 
 In 1.1.0, successful Refresh operations advance the shared revision and clear pending actions for the affected mod. Re-read your own values on revision changes. Prefer the file-backed manifest over registering the same ID through M1Arc_RegisterJson; enhanced file-backed definitions are authoritative over subsequent legacy script registrations. Read and write the original IDs even when the panel shows translations or disables a control. See [integration](/integration).
 

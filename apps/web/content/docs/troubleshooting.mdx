@@ -45,7 +45,7 @@ M1 Arc does not execute gameplay code from JSON. A successful registration or co
 
 Check the RED4ext logs under `red4ext/logs/` and REDscript logs under `r6/logs/`. Confirm the DLL loads, the matching declarations are installed, and that your normal Windows user account can write to the M1 Arc plugin directory. Check for renderer initialization failures and include the launcher, game version and log message in a report.
 
-In [issue #30](https://github.com/m1nsook/m1arc/issues/30), an Epic Games user reported that running the launcher as administrator worked around an ImGui initialization failure. This does not establish the underlying cause or make administrator privileges a normal requirement. Do not routinely elevate the launcher or weaken directory permissions.
+In [issue #30](https://github.com/m1nsook/m1arc/issues/30), an Epic Games user reported that running the launcher as administrator worked around an ImGui initialization failure. This does not establish the underlying cause or make administrator privileges a normal requirement. Do not routinely elevate the launcher or weaken directory permissions. In 1.1.0, `ARC_GRAPHICS_INIT_FAILED` reports the failing stage, HRESULT, device removal reason, swapchain format and buffer count. `ARC_INPUT_ATTACH_FAILED` reports Windows input attachment errors. Settings write failures are reported separately. These improvements do not establish that the Epic Games-specific issue is fixed. Missing settings.json on first launch can be normal until a successful settings write.
 
 ## My settings disappeared after an update
 
