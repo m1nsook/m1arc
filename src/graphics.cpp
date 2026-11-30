@@ -9,6 +9,7 @@
 #include <array>
 #include <cassert>
 #include <cstring>
+#include <cstdio>
 
 namespace m1arc {
 namespace {
@@ -130,6 +131,7 @@ void Renderer::Reset(bool shutdown) noexcept
     size_ = {};
     window_ = nullptr;
     initialized_ = false;
+    retry_.Reset();
     if (shutdown && ownContext_) {
         fonts::Clear();
         ImGui::DestroyContext();
@@ -139,93 +141,142 @@ void Renderer::Reset(bool shutdown) noexcept
 
 bool Renderer::Initialize(const GameFrame& frame) noexcept
 {
-    if (initialized_) return true;
-    if (!frame.queue || !frame.swapchain || !IsWindow(frame.window))
-        return false;
-
     std::lock_guard lock(mutex_);
+    if (initialized_) return true;
+    const auto now = GetTickCount64();
+    if (!retry_.CanAttempt(now)) return false;
     DXGI_SWAP_CHAIN_DESC desc{};
-    if (FAILED(frame.swapchain->GetDesc(&desc)) ||
-        desc.BufferCount == 0 || desc.BufferCount > 4) return false;
+    DXGI_FORMAT rtvFormat = DXGI_FORMAT_UNKNOWN;
+    const char* stage = "frame";
+    HRESULT hr = E_INVALIDARG;
+    const auto check = [&](const char* operation, HRESULT result) {
+        stage = operation;
+        hr = result;
+        return SUCCEEDED(result);
+    };
+    if (!frame.queue || !frame.swapchain || !IsWindow(frame.window))
+        goto fail;
+    if (!check("swapchain.GetDesc", frame.swapchain->GetDesc(&desc)))
+        goto fail;
+    if (desc.BufferCount == 0 || desc.BufferCount > 4) {
+        check("swapchain.BufferCount", E_INVALIDARG);
+        goto fail;
+    }
     swapchain_ = frame.swapchain;
     queue_ = frame.queue;
     window_ = frame.window;
 
-    if (FAILED(swapchain_->GetDevice(IID_PPV_ARGS(&device_))))
+    if (!check("swapchain.GetDevice", swapchain_->GetDevice(IID_PPV_ARGS(&device_))))
         goto fail;
-
     {
         Microsoft::WRL::ComPtr<ID3D12Device> queueDevice;
-        if (FAILED(queue_->GetDevice(IID_PPV_ARGS(&queueDevice))) ||
-            queueDevice.Get() != device_.Get()) goto fail;
+        if (!check("queue.GetDevice", queue_->GetDevice(IID_PPV_ARGS(&queueDevice))))
+            goto fail;
+        if (queueDevice.Get() != device_.Get()) {
+            check("queue.deviceMismatch", E_INVALIDARG);
+            goto fail;
+        }
     }
     size_ = {static_cast<LONG>(desc.BufferDesc.Width),
              static_cast<LONG>(desc.BufferDesc.Height)};
-    if (!size_.cx || !size_.cy) goto fail;
-
+    if (!size_.cx || !size_.cy) {
+        check("swapchain.dimensions", E_INVALIDARG);
+        goto fail;
+    }
     {
         D3D12_DESCRIPTOR_HEAP_DESC srv{};
         srv.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         srv.NumDescriptors = 8;
         srv.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        if (FAILED(device_->CreateDescriptorHeap(&srv,IID_PPV_ARGS(&descriptors_))))
+        if (!check("device.CreateDescriptorHeap.SRV", device_->CreateDescriptorHeap(&srv,IID_PPV_ARGS(&descriptors_))))
             goto fail;
         D3D12_DESCRIPTOR_HEAP_DESC rtv{};
         rtv.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
         rtv.NumDescriptors = desc.BufferCount;
         rtv.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
-        if (FAILED(device_->CreateDescriptorHeap(&rtv,IID_PPV_ARGS(&targets_))))
+        if (!check("device.CreateDescriptorHeap.RTV", device_->CreateDescriptorHeap(&rtv,IID_PPV_ARGS(&targets_))))
             goto fail;
     }
     buffers_.resize(desc.BufferCount);
     {
-        const auto stride = device_->GetDescriptorHandleIncrementSize(
-            D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+        const auto stride = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
         auto handle = targets_->GetCPUDescriptorHandleForHeapStart();
         for (UINT i = 0; i < desc.BufferCount; ++i) {
             auto& b = buffers_[i];
-            if (FAILED(swapchain_->GetBuffer(i,IID_PPV_ARGS(&b.texture))) ||
-                FAILED(device_->CreateCommandAllocator(
+            if (!check("swapchain.GetBuffer", swapchain_->GetBuffer(i,IID_PPV_ARGS(&b.texture))))
+                goto fail;
+            const auto format = b.texture->GetDesc().Format;
+            // Match the default RTV actually created for the game backbuffer.
+            // A hardcoded RGBA8 PSO is incompatible with other swapchain formats.
+            if (format == DXGI_FORMAT_UNKNOWN || (i != 0 && format != rtvFormat)) {
+                check("swapchain.backbufferFormat", E_INVALIDARG);
+                goto fail;
+            }
+            rtvFormat = format;
+            if (!check("device.CreateCommandAllocator", device_->CreateCommandAllocator(
                     D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&b.allocator))))
                 goto fail;
             b.target = handle;
             device_->CreateRenderTargetView(b.texture.Get(),nullptr,handle);
             handle.ptr += stride;
-            if (FAILED(device_->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,
+            if (!check("device.CreateCommandList", device_->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,
                 b.allocator.Get(),nullptr,IID_PPV_ARGS(&b.commands))) ||
-                FAILED(b.commands->Close()))
+                !check("commandList.Close", b.commands->Close()))
                 goto fail;
         }
     }
-
     if (!ImGui::GetCurrentContext()) {
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
         ownContext_ = true;
-        // Keep the working m1core double-buffered ImGui arrangement.
-        // Only the appearance is reset to Dear ImGui's normal dark style.
         ImGui::StyleColorsDark(&style_);
         fonts::Load();
     }
     ImGui::GetStyle() = style_;
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 
-    if (!ImGui_ImplWin32_Init(window_)) goto fail;
+    if (!ImGui_ImplWin32_Init(window_)) {
+        check("ImGui.Win32.Init", E_FAIL);
+        goto fail;
+    }
     win32Ready_ = true;
     if (!ImGui_ImplDX12_Init(device_.Get(),static_cast<int>(desc.BufferCount),
-        DXGI_FORMAT_R8G8B8A8_UNORM,descriptors_.Get(),
+        rtvFormat,descriptors_.Get(),
         descriptors_->GetCPUDescriptorHandleForHeapStart(),
-        descriptors_->GetGPUDescriptorHandleForHeapStart())) goto fail;
+        descriptors_->GetGPUDescriptorHandleForHeapStart())) {
+        check("ImGui.DX12.Init", E_FAIL);
+        goto fail;
+    }
     dx12Ready_ = true;
-    if (!ImGui_ImplDX12_CreateDeviceObjects(queue_.Get())) goto fail;
+    if (!ImGui_ImplDX12_CreateDeviceObjects(queue_.Get())) {
+        const auto error = ImGui_ImplDX12_GetLastInitError();
+        check(error.stage ? error.stage : "ImGui.DX12.CreateDeviceObjects", error.code);
+        goto fail;
+    }
     initialized_ = true;
-    RenderBridge::Get().LogInfo("m1arc: ImGui Win32/DX12 initialized from game renderer");
+    retry_.Reset();
+    {
+        char message[192]{};
+        std::snprintf(message, sizeof(message),
+            "m1arc: ImGui Win32/DX12 initialized from game renderer; format=%u buffers=%u",
+            static_cast<unsigned>(rtvFormat), static_cast<unsigned>(desc.BufferCount));
+        RenderBridge::Get().LogInfo(message);
+    }
     return true;
 
 fail:
-    // Initialize failures are not fatal to the game. Releasing here may
-    // reset the renderer; never capture any mouse/keyboard before success.
-    RenderBridge::Get().LogWarn("m1arc: ImGui graphics initialization failed");
+    InputRouter::Get().SetRendererReady(false);
+    if (retry_.Failure(now, stage, static_cast<std::uint32_t>(hr))) {
+        char message[384]{};
+        const auto removed = device_ ? device_->GetDeviceRemovedReason() : S_OK;
+        std::snprintf(message, sizeof(message),
+            "m1arc: ARC_GRAPHICS_INIT_FAILED stage=%s HRESULT=0x%08lX deviceRemoved=0x%08lX swapchainFormat=%u rtvFormat=%u buffers=%u size=%ux%u; retrying",
+            stage, static_cast<unsigned long>(hr), static_cast<unsigned long>(removed),
+            static_cast<unsigned>(desc.BufferDesc.Format), static_cast<unsigned>(rtvFormat),
+            static_cast<unsigned>(desc.BufferCount), static_cast<unsigned>(desc.BufferDesc.Width),
+            static_cast<unsigned>(desc.BufferDesc.Height));
+        RenderBridge::Get().LogWarn(message);
+    }
     if (dx12Ready_) { ImGui_ImplDX12_Shutdown(); dx12Ready_ = false; }
     if (win32Ready_) { ImGui_ImplWin32_Shutdown(); win32Ready_ = false; }
     buffers_.clear();
@@ -235,6 +286,7 @@ fail:
     queue_.Reset();
     device_.Reset();
     window_ = nullptr;
+    size_ = {};
     return false;
 }
 
@@ -397,6 +449,7 @@ void RenderBridge::Uninstall() noexcept
     sdk_=nullptr;
     frameFound_.store(false);
     frameMissing_.store(false);
+    inputAttachFailed_.store(false);
 }
 void* RenderBridge::OnPresent(std::int32_t* index,std::uint8_t sync,UINT interval)
 {
@@ -404,7 +457,18 @@ void* RenderBridge::OnPresent(std::int32_t* index,std::uint8_t sync,UINT interva
     if (index && bridge.originalPresent_) {
         const auto frame=DiscoverGameFrame(*index);
         if (frame.window) {
-            InputRouter::Get().Attach(frame.window);
+            if (!InputRouter::Get().Attach(frame.window)) {
+                const auto error = GetLastError();
+                if (!bridge.inputAttachFailed_.exchange(true)) {
+                    char message[160]{};
+                    std::snprintf(message, sizeof(message),
+                        "m1arc: ARC_INPUT_ATTACH_FAILED Win32 error=%lu; retrying",
+                        static_cast<unsigned long>(error));
+                    bridge.LogWarn(message);
+                }
+            } else if (bridge.inputAttachFailed_.exchange(false)) {
+                bridge.LogInfo("m1arc: input window attachment recovered");
+            }
             if (!bridge.frameFound_.exchange(true))
                 bridge.LogInfo("m1arc: game DX12 frame discovered");
             Renderer::Get().Present(frame);

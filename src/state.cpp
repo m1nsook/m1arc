@@ -1,6 +1,7 @@
 #include "state.hpp"
 
 #include <fstream>
+#include <cerrno>
 #include <limits>
 #include <system_error>
 #ifdef _WIN32
@@ -41,7 +42,10 @@ void StateStore::Configure(std::filesystem::path configPath)
     }
     try {
         std::ifstream file(path_, std::ios::binary);
-        if (!file.good()) throw std::runtime_error("Cannot read settings file");
+        if (!file.good()) {
+            const auto error = errno;
+            throw std::runtime_error("Cannot read settings file; errno=" + std::to_string(error));
+        }
         auto document = nlohmann::json::parse(file, nullptr, true);
         if (!Valid(document))
             throw std::runtime_error("Unsupported or malformed settings schema");
@@ -68,11 +72,16 @@ bool StateStore::PersistLocked(const nlohmann::json& document)
     const auto temp = std::filesystem::path(path_.wstring() + L".tmp");
     {
         std::ofstream stream(temp, std::ios::binary | std::ios::trunc);
-        if (!stream.good()) { lastError_ = "Failed opening temporary settings file"; return false; }
+        if (!stream.good()) {
+            const auto error = errno;
+            lastError_ = "Failed opening temporary settings file; errno=" + std::to_string(error);
+            return false;
+        }
         stream << document.dump(2);
         stream.flush();
         if (!stream.good()) {
-            lastError_ = "Failed writing temporary settings file";
+            const auto error = errno;
+            lastError_ = "Failed writing temporary settings file; errno=" + std::to_string(error);
             stream.close();
             std::filesystem::remove(temp, ec);
             return false;
@@ -81,6 +90,7 @@ bool StateStore::PersistLocked(const nlohmann::json& document)
 #ifdef _WIN32
     const bool moved = MoveFileExW(temp.c_str(), path_.c_str(),
                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    const DWORD moveError = moved ? ERROR_SUCCESS : GetLastError();
 #else
     std::filesystem::rename(temp, path_, ec);
     const bool moved = !ec;
@@ -88,7 +98,7 @@ bool StateStore::PersistLocked(const nlohmann::json& document)
     if (!moved) {
         lastError_ = "Failed replacing settings.json (previous data preserved)";
 #ifdef _WIN32
-        lastError_ += "; Win32 error "+std::to_string(GetLastError());
+        lastError_ += "; Win32 error "+std::to_string(moveError);
 #else
         lastError_ += "; "+ec.message();
 #endif
@@ -149,6 +159,13 @@ bool StateStore::Update(const std::function<void(nlohmann::json&)>& updater)
     else
         ++revision_;
     return true;
+}
+
+void StateStore::MarkSchemaChanged()
+{
+    std::lock_guard lock(mutex_);
+    if (revision_ == std::numeric_limits<std::int32_t>::max()) revision_=1;
+    else ++revision_;
 }
 
 std::int32_t StateStore::Revision() const

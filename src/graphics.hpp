@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <mutex>
 #include <vector>
+#include "graphics_retry.hpp"
 
 namespace m1arc {
 std::uintptr_t ResolveGameSymbol(std::uint32_t hash) noexcept;
@@ -54,6 +55,7 @@ private:
     ImGuiStyle style_{};
     SIZE size_{};
     HWND window_ = nullptr;
+    GraphicsRetry retry_;
     bool initialized_ = false;
     bool win32Ready_ = false;
     bool dx12Ready_ = false;
@@ -95,6 +97,7 @@ private:
     ShutdownFn originalShutdown_ = nullptr;
     std::atomic_bool frameFound_{false};
     std::atomic_bool frameMissing_{false};
+    std::atomic_bool inputAttachFailed_{false};
 };
 
 } // namespace m1arc

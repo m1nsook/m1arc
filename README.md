@@ -12,6 +12,13 @@ Native in-game settings menu for Cyberpunk 2077 mods, built with RED4ext and Dea
 - Cyberpunk 2077 2.50
 - RED4ext
 - REDscript
+- [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe) if needed
+
+M1 Arc is a configuration framework. Install compatible mods and their individual requirements to access gameplay features. CET is not required by the framework itself.
+
+## Updating
+
+Close the game and extract the complete new game-root ZIP over the previous installation. Keep your global `red4ext/plugins/m1arc/settings.json` and installed mod directories. The release includes the matching native DLL and REDscript API, not personal settings or gameplay mods.
 
 ## Menu shortcut
 
@@ -23,6 +30,9 @@ Open M1 Arc, click the clipboard icon in the header, select the affected mod and
 
 [Logs and diagnostics guide](https://m1nsook.github.io/m1arc/diagnostics)
 
-## Documentation
+## Community and documentation
+
+[Official Discord — manifest toolkit, diagnostics and releases](https://discord.gg/mAYhepremH)
+
 
 [Installation, mod manifests, and native API](https://m1nsook.github.io/m1arc/)

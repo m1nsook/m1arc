@@ -36,7 +36,7 @@ using RED4ext::IScriptable;
 void Version(IScriptable*,CStackFrame* frame,CString* output,std::int64_t)
 {
     frame->code++;
-    if (output) *output=CString("1.0.1");
+    if (output) *output=CString("1.1.0");
 }
 void Register(IScriptable*,CStackFrame* frame,bool* output,std::int64_t)
 {
@@ -342,6 +342,13 @@ std::filesystem::path ModuleDirectory()
 }
 }
 
+m1arc::ModLoadReport m1arc::RefreshInstalledManifests()
+{
+    auto report=RefreshManifests(ModuleDirectory(),Settings());
+    Translations().InvalidateModCache();
+    return report;
+}
+
 RED4EXT_C_EXPORT bool RED4EXT_CALL Main(
     RED4ext::v1::PluginHandle handle,RED4ext::v1::EMainReason reason,
     const RED4ext::v1::Sdk* sdk)
@@ -355,6 +362,11 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(
     const auto folder=ModuleDirectory();
     if (folder.empty()) return false;
     m1arc::Store().Configure(folder / L"settings.json");
+    if (!m1arc::Store().Ready()) {
+        const auto message = "ARC_SETTINGS_UNAVAILABLE: " + m1arc::Store().LastError();
+        m1arc::Settings().AddStartupDiagnostic(message);
+        if (sdk && sdk->logger && sdk->logger->Warn) sdk->logger->Warn(handle, message.c_str());
+    }
     if (!m1arc::upgrade::Prepare(m1arc::Store()))
         m1arc::Settings().AddStartupDiagnostic("ARC_UPGRADE_PREPARE_FAILED: "+m1arc::Store().LastError());
     m1arc::Translations().Configure(folder, m1arc::Store());
@@ -414,7 +426,7 @@ RED4EXT_C_EXPORT void RED4EXT_CALL Query(RED4ext::v1::PluginInfo* info)
 {
     info->name=L"m1arc";
     info->author=L"MISO";
-    info->version=RED4EXT_V1_SEMVER(1,0,1);
+    info->version=RED4EXT_V1_SEMVER(1,1,0);
     info->runtime=RED4EXT_V1_RUNTIME_VERSION_LATEST;
     info->sdk=RED4EXT_V1_SDK_VERSION_CURRENT;
 }

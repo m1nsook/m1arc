@@ -58,7 +58,7 @@ void InputRouter::ReadKeyFromSettings() noexcept
 bool InputRouter::Attach(HWND hwnd) noexcept
 {
     if (window_.load() == hwnd && oldProc_) return true;
-    if (!IsWindow(hwnd)) return false;
+    if (!IsWindow(hwnd)) { SetLastError(ERROR_INVALID_WINDOW_HANDLE); return false; }
     if (window_.load()) Detach();
     SetLastError(0);
     const LONG_PTR original = SetWindowLongPtrW(hwnd, GWLP_WNDPROC,
@@ -67,6 +67,7 @@ bool InputRouter::Attach(HWND hwnd) noexcept
     oldProc_ = reinterpret_cast<WNDPROC>(original);
     if (!oldProc_) {
         SetWindowLongPtrW(hwnd, GWLP_WNDPROC, original);
+        SetLastError(ERROR_INVALID_FUNCTION);
         return false;
     }
     {
@@ -87,6 +88,8 @@ bool InputRouter::Attach(HWND hwnd) noexcept
 
 void InputRouter::Detach() noexcept
 {
+    textEntryActive_.store(false);
+    searchRequested_.store(false);
     ClearWheel();
     auto* hwnd = window_.load();
     open_.store(false);
@@ -157,6 +160,7 @@ void InputRouter::Toggle() noexcept
 {
     if (!HasKey() || recording_.load()) return;
     open_.store(!open_.load());
+    if (!open_.load()) { textEntryActive_.store(false); searchRequested_.store(false); }
     if (const auto hwnd = window_.load())
         PostMessageW(hwnd, kCursorSync, 0, 0);
 }
@@ -260,6 +264,8 @@ std::string InputRouter::CandidateLabel() const
 void InputRouter::Close() noexcept
 {
     std::lock_guard lock(stateMutex_);
+    textEntryActive_.store(false);
+    searchRequested_.store(false);
     modRecording_.store(false);
     modCaptureId_.clear();
     modCaptureSetting_.clear();
@@ -279,7 +285,11 @@ bool InputRouter::ConfirmCandidate() noexcept
     if (!recording_.load() || !candidate || !CanCapture()) return false;
     if (!Store().Update([&](nlohmann::json& data) {
         upgrade::SaveShortcut(data,candidate);
-    })) return false;
+    })) {
+        const auto reason = "m1arc: ARC_SHORTCUT_SAVE_FAILED: " + Store().LastError();
+        RenderBridge::Get().LogWarn(reason.c_str());
+        return false;
+    }
     const bool close=!HasKey() || closeAfterBinding_;
     shortcut_.store(candidate);
     menuCapture_.Reset();
@@ -357,6 +367,16 @@ void InputRouter::KeyEdge(unsigned code, bool down) noexcept
         justAssigned_ = 0;
         return;
     }
+    if (down && open_.load() && CanCapture() &&
+        MatchesMenuShortcut(searchShortcut_.load(),static_cast<int>(code),mods) &&
+        !MatchesMenuShortcut(shortcut_.load(),static_cast<int>(code),mods)) {
+        menuPress_.Reset();
+        searchRequested_.store(true);
+        return;
+    }
+    // Search owns normal typing only. Recovery and both capture paths
+    // above retain priority; gameplay bindings are unchanged.
+    if (open_.load() && textEntryActive_.load()) { menuPress_.Reset(); return; }
     // Match on press; release modifiers in either order.
     if (down && MatchesMenuShortcut(shortcut_.load(),static_cast<int>(code),mods)) {
         menuPress_.Down(shortcut_.load(),static_cast<int>(code),mods);

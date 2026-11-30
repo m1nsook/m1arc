@@ -46,6 +46,27 @@ int main() {
     REQUIRE(!upgrade::WelcomePending(nlohmann::json::parse(again.Snapshot())));
     REQUIRE(again.Update([](auto& d){upgrade::SaveShortcut(d,PackMenuShortcut(0x78,0));}));
     REQUIRE(!upgrade::WelcomePending(nlohmann::json::parse(again.Snapshot())));
+    // A user upgrading from 1.0.10 keeps the existing key and every saved value.
+    REQUIRE(again.Update([&](auto& d) {
+        d["upgrade"]["completed_version"]="1.0.10";
+        d["upgrade"]["welcome_version"]="1.0.10";
+        d["upgrade"]["acknowledged_version"]="1.0.10";
+        d["overlay"]["hotkey"]=0x79;
+        d["overlay"]["hotkey_modifiers"]=kMenuCtrl;
+    }));
+    const auto oldStable=nlohmann::json::parse(again.Snapshot());
+    REQUIRE(upgrade::Prepare(again));
+    const auto upgraded=nlohmann::json::parse(again.Snapshot());
+    REQUIRE(!upgrade::NeedsShortcut(upgraded));
+    REQUIRE(upgrade::SavedShortcut(upgraded)==chord);
+    REQUIRE(upgraded["values"]==oldStable["values"]);
+    REQUIRE(upgraded["profiles"]==oldStable["profiles"]);
+    REQUIRE(upgraded["language"]==oldStable["language"]);
+    REQUIRE(upgraded["overlay"]==oldStable["overlay"]);
+    if (upgrade::Version(upgrade::Current)>upgrade::Version("1.0.10")) {
+        REQUIRE(upgrade::Completed(upgraded)==upgrade::Current);
+        REQUIRE(upgrade::WelcomePending(upgraded));
+    }
     nlohmann::json fresh={{"schema",1},{"values",nlohmann::json::object()},{"profiles",nlohmann::json::object()}};
     REQUIRE(!upgrade::NeedsShortcut(fresh));
     upgrade::SaveShortcut(fresh,chord);
