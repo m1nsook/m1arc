@@ -17,15 +17,27 @@ different builds.
 Place `mod.json` and `settings.json` in
 `red4ext/plugins/m1arc/mods/<matching-mod-id>/`. Ensure the folder name
 matches the `id` and the scope is one of the nine documented names.
-Restart Cyberpunk; M1 Arc reads manifests when the process starts.
+Restart Cyberpunk; M1 Arc reads manifests when the process starts. In 1.1.0, use Refresh for JSON-only changes. Check the manifest's minimum version and exact ID, setting types, tabs and dependencies.
 In 1.0.1+, open the Logs view and use **Copy diagnostics** even if no mod is registered. The report includes startup manifest rejection reasons. If M1 Arc cannot open, review the RED4ext or M1 Arc disk logs.
 
 ## I see the M1 ARC UI Test mod
 
 This is a **development-only fixture**. Older test builds can show it when
-`red4ext/plugins/m1arc/dev-preview.enabled` exists. Normal 1.0.1 builds
+`red4ext/plugins/m1arc/dev-preview.enabled` exists. Normal release builds
 do not compile the fixture and ignore the old marker. Install the ordinary
 game-root ZIP, not the optional UI Test ZIP.
+
+## The mod appears but has no gameplay effect
+
+A registered manifest proves only that the data schema was loaded. The gameplay script may still be missing, incompatible or inactive. Check the actual DLL and REDscript versions, the mod's own script and requirements, its master switch and the native value types. Install the complete matching game-root package, not an old draft preview. Review the current REDscript compilation log and per-mod support diagnostics for initialization failures.
+
+M1 Arc does not execute gameplay code from JSON. A successful registration or consumed action does not prove a game operation succeeded. A disabled control in 1.1.0 preserves its stored value; your mod must still handle dependencies in its gameplay code.
+
+## The panel does not open or ImGui initialization fails
+
+Check the RED4ext logs under `red4ext/logs/` and REDscript logs under `r6/logs/`. Confirm the DLL loads, the matching declarations are installed, and that your normal Windows user account can write to the M1 Arc plugin directory. Check for renderer initialization failures and include the launcher, game version and log message in a report.
+
+In [issue #30](https://github.com/m1nsook/m1arc/issues/30), an Epic Games user reported that running the launcher as administrator worked around an ImGui initialization failure. This does not establish the underlying cause or make administrator privileges a normal requirement. Do not routinely elevate the launcher or weaken directory permissions.
 
 ## My settings disappeared after an update
 
@@ -35,7 +47,7 @@ same Cyberpunk game directory and haven't deleted your stored file.
 
 ## The update asks me to choose a new shortcut
 
-This is intentional when upgrading from 1.0.0 to 1.0.1. Click Capture,
+This is expected for first launch or the uncompleted one-time migration from 1.0.0 to 1.0.1; a user who completed that migration should not need to rebind solely because of the 1.1.0 update. Click Capture,
 choose a key or Ctrl/Shift combination, then Save. The migration preserves
 mod settings, profiles, theme and language. Do not delete settings.json.
 After reopening M1 Arc, acknowledge the one-time update message.

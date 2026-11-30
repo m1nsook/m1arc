@@ -6,7 +6,7 @@ description: "Settings, profiles and themes"
 Each mod registers native settings. M1 Arc displays them in its in-game
 Dear ImGui control panel. The current schema supports Boolean toggles,
 integer/float sliders, choice controls, checkboxes, action buttons,
-per-mod keyboard hotkeys and sections. See [mod manifests](/mod-manifest) for author configuration.
+per-mod keyboard hotkeys and sections. In 1.1.0 it also supports tabs, conditional controls and search. See [mod manifests](/mod-manifest) for author configuration.
 
 Changes are stored in `red4ext/plugins/m1arc/settings.json` and applied
 to registered native values immediately. The stored file is user data:
@@ -35,8 +35,27 @@ across restarts. English, Polish and Korean are included. Mod settings
 values and profiles never change when you switch languages.
 See [languages and translations](/localization).
 
-## Mod scope and short description
+## Mod information
 
 Mod authors choose these display-only values in `mod.json`:
 `scope` selects a Phosphor icon and `shortDesc` adds a small subtitle
 below the mod name. The list is documented in [mod manifests](/mod-manifest).
+
+
+In 1.1.0, optional author, description and Nexus metadata appear in the sidebar and mod header. The information button shows framework information and project links. See [mod manifests](/mod-manifest).
+
+## Tabs and disabled controls (1.1.0)
+
+Select a tab to switch between pages of a mod. Sections organize settings inside a tab. When the master switch is off or a dependency is not satisfied, affected controls remain visible but disabled. Their saved values are retained. The Defaults menu can reset the selected tab or the whole mod; inspect the scope before confirming.
+
+## Quick Search (1.1.0)
+
+Open the magnifying glass in the toolbar to find mods, tabs, groups, settings and framework commands. Search original or translated labels and author-provided keywords. Use arrows and Enter to navigate to a result, or Escape to close the palette. Disabled settings remain searchable. An optional shortcut can be configured inside the palette; it works only while M1 Arc is open.
+
+## Refresh (1.1.0)
+
+Refresh rescans installed mod manifests, settings schemas and mod translations. Compatible saved values are restored; new or incompatible values use defaults and numeric values can be clamped to updated bounds. Missing or invalid definitions retain their last registered schema. Script-only registrations are retained.
+
+Refresh does not reload the global settings file, gameplay scripts, native DLLs or game archives. Successful refresh advances the shared revision and clears the affected mod's pending actions to avoid executing stale requests. See [diagnostics](/diagnostics) for rescan results.
+
+**1.1.0:** The features marked 1.1.0 below are available in the development build, not in the published 1.0.10 release. See [release status](/development).

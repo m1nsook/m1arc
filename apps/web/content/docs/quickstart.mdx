@@ -9,7 +9,7 @@ Install RED4ext and REDscript before installing M1 Arc.
 ## Download and install
 
 <Steps>
-  <Step title="Download M1 Arc">Find an available version on [GitHub Releases](https://github.com/m1nsook/m1arc/releases) or [Nexus Mods](https://www.nexusmods.com/cyberpunk2077/mods/39311). Download its game-root ZIP and SHA-256 checksum.</Step>
+  <Step title="Download M1 Arc">Download the published stable release from [GitHub Releases](https://github.com/m1nsook/m1arc/releases) or [Nexus Mods](https://www.nexusmods.com/cyberpunk2077/mods/39311). Download its game-root ZIP and SHA-256 checksum.</Step>
   <Step title="Install the requirements">Install RED4ext and REDscript for your game version. Close Cyberpunk 2077 before copying files.</Step>
   <Step title="Extract into the game root">Extract the ZIP contents into the directory containing red4ext and r6. Do not create a separate package folder.</Step>
   <Step title="Launch and configure">Start Cyberpunk 2077. Capture your preferred menu shortcut, save it and reopen M1 Arc using that shortcut.</Step>
@@ -22,20 +22,19 @@ include the development-only UI Test fixture or gameplay mods.
 Existing `red4ext/plugins/m1arc/settings.json` stores personal settings
 and is not included in the release archive. Do not delete it while updating.
 
-## Updating from 1.0.0 to 1.0.1
+## Updating an existing installation
 
-Install the complete new ZIP over the previous version with the game closed.
-Keep your existing settings.json. On launch, choose and save your menu
-shortcut again to complete the one-time migration. Your mod settings, profiles,
-theme and language preferences are preserved. Open M1 Arc and acknowledge the
-welcome message. Future updates can show their own welcome without requiring
-another shortcut reset unless a migration needs it.
+Close Cyberpunk and extract the complete new game-root ZIP over the previous installation. Replace the framework DLL and its matching REDscript declarations together. Preserve `red4ext/plugins/m1arc/settings.json` and every installed mod directory under `red4ext/plugins/m1arc/mods/`. The package does not include personal settings or gameplay mods.
+
+When upgrading from 1.0.10 to the upcoming 1.1.0, existing format-1 manifests and saved setting IDs remain supported; no manifest conversion is required. A previously completed shortcut setup should not need to be repeated. The one-time shortcut migration from 1.0.0 to 1.0.1 still applies to users who never completed it. If prompted, capture and save the shortcut and acknowledge the welcome message.
+
+<Callout kind="warning" title="Choose the correct build">1.0.10 is the published stable release. Do not install historical draft previews or mix files from different builds. The [1.1.0 development preview](/development) is not a public release.</Callout>
 
 ## Open the panel
 
 The selected key opens and closes the panel. You can rebind it inside M1 Arc.
 The panel includes light/dark themes, mod-specific controls and profile saving.
-From 1.0.1, click the clipboard icon in the header to switch to [per-mod logs and diagnostics](/diagnostics).
+Click the clipboard icon in the header to switch to [per-mod logs and diagnostics](/diagnostics). In 1.1.0, the toolbar also offers Refresh, Quick Search, theme and shortcut controls, and an information dialog. See [settings and profiles](/settings) for the controls.
 
 ## Install mods that support M1 Arc
 

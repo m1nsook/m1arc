@@ -27,9 +27,17 @@ Reports contain:
 
 Review the report before sharing it. The selected mod's settings and mod-authored messages may contain information you do not want to publish. The report may also contain other mods' manifest rejection reasons in its framework startup section. Share it on [Nexus Mods discussions](https://www.nexusmods.com/cyberpunk2077/mods/39311?tab=posts) or [GitHub Issues](https://github.com/m1nsook/m1arc/issues), with steps to reproduce the issue.
 
+## Redesigned viewer (1.1.0)
+
+The viewer adds severity counters, severity and text filters, a compact table, pause/resume and full-message inspection. Select a row to inspect and copy its complete message. Pausing freezes the selected mod's displayed list, not the underlying logging. Copy Diagnostics always uses the live, unfiltered support report. Switching mods resets the filters and pause state.
+
+Refresh results appear in the support report. ARC_REFRESH_REJECTED identifies invalid files; ARC_REFRESH_RETAINED identifies registrations preserved when new files could not be loaded. See [settings and profiles](/settings).
+
+**1.1.0:** The features marked 1.1.0 below are available in the development build, not in the published 1.0.10 release. See [release status](/development).
+
 ## For mod authors
 
-Declare a minimum M1 Arc version of 1.0.1 in your [manifest](/mod-manifest) when using the new native function:
+The logging API was introduced in 1.0.1. Declare at least that version in your [manifest](/mod-manifest) when using it; use a higher minimum if your mod needs later features:
 
 ~~~json
 "requires": { "m1arc": "1.0.1" }
