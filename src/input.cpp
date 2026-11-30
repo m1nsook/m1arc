@@ -58,7 +58,7 @@ void InputRouter::ReadKeyFromSettings() noexcept
 bool InputRouter::Attach(HWND hwnd) noexcept
 {
     if (window_.load() == hwnd && oldProc_) return true;
-    if (!IsWindow(hwnd)) return false;
+    if (!IsWindow(hwnd)) { SetLastError(ERROR_INVALID_WINDOW_HANDLE); return false; }
     if (window_.load()) Detach();
     SetLastError(0);
     const LONG_PTR original = SetWindowLongPtrW(hwnd, GWLP_WNDPROC,
@@ -67,6 +67,7 @@ bool InputRouter::Attach(HWND hwnd) noexcept
     oldProc_ = reinterpret_cast<WNDPROC>(original);
     if (!oldProc_) {
         SetWindowLongPtrW(hwnd, GWLP_WNDPROC, original);
+        SetLastError(ERROR_INVALID_FUNCTION);
         return false;
     }
     {
@@ -284,7 +285,11 @@ bool InputRouter::ConfirmCandidate() noexcept
     if (!recording_.load() || !candidate || !CanCapture()) return false;
     if (!Store().Update([&](nlohmann::json& data) {
         upgrade::SaveShortcut(data,candidate);
-    })) return false;
+    })) {
+        const auto reason = "m1arc: ARC_SHORTCUT_SAVE_FAILED: " + Store().LastError();
+        RenderBridge::Get().LogWarn(reason.c_str());
+        return false;
+    }
     const bool close=!HasKey() || closeAfterBinding_;
     shortcut_.store(candidate);
     menuCapture_.Reset();

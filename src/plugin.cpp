@@ -362,6 +362,11 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(
     const auto folder=ModuleDirectory();
     if (folder.empty()) return false;
     m1arc::Store().Configure(folder / L"settings.json");
+    if (!m1arc::Store().Ready()) {
+        const auto message = "ARC_SETTINGS_UNAVAILABLE: " + m1arc::Store().LastError();
+        m1arc::Settings().AddStartupDiagnostic(message);
+        if (sdk && sdk->logger && sdk->logger->Warn) sdk->logger->Warn(handle, message.c_str());
+    }
     if (!m1arc::upgrade::Prepare(m1arc::Store()))
         m1arc::Settings().AddStartupDiagnostic("ARC_UPGRADE_PREPARE_FAILED: "+m1arc::Store().LastError());
     m1arc::Translations().Configure(folder, m1arc::Store());

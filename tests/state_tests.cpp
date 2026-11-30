@@ -21,8 +21,12 @@ int main()
     store.Configure(path);
     REQUIRE(store.Ready());
     REQUIRE(store.Revision() == 0);
+    // First-run state is deliberately lazy; graphics failure before saving
+    // a shortcut must not be misdiagnosed as a filesystem failure.
+    REQUIRE(!fs::exists(path));
     REQUIRE(store.Replace(R"({"schema":1,"values":{"demo":{"enabled":false,"size":25}},"profiles":{}})"));
     REQUIRE(store.Revision() == 1);
+    REQUIRE(fs::exists(path));
     REQUIRE(store.Snapshot().find("\"enabled\":false") != std::string::npos);
     REQUIRE(!store.Replace("{this is not json"));
     REQUIRE(store.Revision() == 1);

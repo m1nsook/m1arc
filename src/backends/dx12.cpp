@@ -528,11 +528,20 @@ static void ImGui_ImplDX12_CreateFontsTexture(ID3D12CommandQueue* apCommandQueue
     io.Fonts->SetTexID((ImTextureID)bd->hFontSrvGpuDescHandle.ptr);
 }
 
+static thread_local ImGui_ImplDX12_InitError g_InitError{nullptr, S_OK};
+ImGui_ImplDX12_InitError ImGui_ImplDX12_GetLastInitError() { return g_InitError; }
+static bool InitFailed(const char* stage, HRESULT hr)
+{
+    g_InitError = {stage, hr};
+    return false;
+}
+
 bool ImGui_ImplDX12_CreateDeviceObjects(ID3D12CommandQueue* apCommandQueue)
 {
+    g_InitError = {nullptr, S_OK};
     ImGui_ImplDX12_Data* bd = ImGui_ImplDX12_GetBackendData();
-    if (!bd || !bd->pd3dDevice)
-        return false;
+    if (!bd || !bd->pd3dDevice || !apCommandQueue)
+        return InitFailed("ImGui.DX12.invalidBackendOrQueue", E_INVALIDARG);
     if (bd->pPipelineState)
         ImGui_ImplDX12_InvalidateDeviceObjects();
 
@@ -603,19 +612,24 @@ bool ImGui_ImplDX12_CreateDeviceObjects(ID3D12CommandQueue* apCommandQueue)
                 d3d12_dll = ::LoadLibrary(_T("d3d12.dll"));
 
             if (d3d12_dll == nullptr)
-                return false;
+                return InitFailed("DX12.LoadLibrary", HRESULT_FROM_WIN32(GetLastError()));
         }
 
         PFN_D3D12_SERIALIZE_ROOT_SIGNATURE D3D12SerializeRootSignatureFn = (PFN_D3D12_SERIALIZE_ROOT_SIGNATURE)::GetProcAddress(d3d12_dll, "D3D12SerializeRootSignature");
         if (D3D12SerializeRootSignatureFn == nullptr)
-            return false;
+            return InitFailed("DX12.GetProcAddress.SerializeRootSignature", HRESULT_FROM_WIN32(GetLastError()));
 
         ID3DBlob* blob = nullptr;
-        if (D3D12SerializeRootSignatureFn(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr) != S_OK)
-            return false;
+        const HRESULT serialized = D3D12SerializeRootSignatureFn(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr);
+        if (FAILED(serialized) || !blob) {
+            if (blob) blob->Release();
+            return InitFailed("DX12.SerializeRootSignature", FAILED(serialized) ? serialized : E_FAIL);
+        }
 
-        bd->pd3dDevice->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&bd->pRootSignature));
+        const HRESULT root = bd->pd3dDevice->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&bd->pRootSignature));
         blob->Release();
+        if (FAILED(root) || !bd->pRootSignature)
+            return InitFailed("DX12.CreateRootSignature", FAILED(root) ? root : E_FAIL);
     }
 
     // By using D3DCompile() from <d3dcompiler.h> / d3dcompiler.lib, we introduce a dependency to a given version of d3dcompiler_XX.dll (see D3DCOMPILER_DLL_A)
@@ -667,8 +681,9 @@ bool ImGui_ImplDX12_CreateDeviceObjects(ID3D12CommandQueue* apCommandQueue)
               return output;\
             }";
 
-        if (FAILED(D3DCompile(vertexShader, strlen(vertexShader), nullptr, nullptr, nullptr, "main", "vs_5_0", 0, 0, &vertexShaderBlob, nullptr)))
-            return false; // NB: Pass ID3DBlob* pErrorBlob to D3DCompile() to get error showing in (const char*)pErrorBlob->GetBufferPointer(). Make sure to Release() the blob!
+        const HRESULT compiled = D3DCompile(vertexShader, strlen(vertexShader), nullptr, nullptr, nullptr, "main", "vs_5_0", 0, 0, &vertexShaderBlob, nullptr);
+        if (FAILED(compiled))
+            return InitFailed("DX12.CompileVertexShader", compiled);
         psoDesc.VS = {vertexShaderBlob->GetBufferPointer(), vertexShaderBlob->GetBufferSize()};
 
         // Create the input layout
@@ -697,10 +712,11 @@ bool ImGui_ImplDX12_CreateDeviceObjects(ID3D12CommandQueue* apCommandQueue)
               return out_col; \
             }";
 
-        if (FAILED(D3DCompile(pixelShader, strlen(pixelShader), nullptr, nullptr, nullptr, "main", "ps_5_0", 0, 0, &pixelShaderBlob, nullptr)))
+        const HRESULT compiled = D3DCompile(pixelShader, strlen(pixelShader), nullptr, nullptr, nullptr, "main", "ps_5_0", 0, 0, &pixelShaderBlob, nullptr);
+        if (FAILED(compiled))
         {
             vertexShaderBlob->Release();
-            return false; // NB: Pass ID3DBlob* pErrorBlob to D3DCompile() to get error showing in (const char*)pErrorBlob->GetBufferPointer(). Make sure to Release() the blob!
+            return InitFailed("DX12.CompilePixelShader", compiled);
         }
         psoDesc.PS = {pixelShaderBlob->GetBufferPointer(), pixelShaderBlob->GetBufferSize()};
     }
@@ -750,8 +766,8 @@ bool ImGui_ImplDX12_CreateDeviceObjects(ID3D12CommandQueue* apCommandQueue)
     HRESULT result_pipeline_state = bd->pd3dDevice->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&bd->pPipelineState));
     vertexShaderBlob->Release();
     pixelShaderBlob->Release();
-    if (result_pipeline_state != S_OK)
-        return false;
+    if (FAILED(result_pipeline_state))
+        return InitFailed("DX12.CreateGraphicsPipelineState", result_pipeline_state);
 
     ImGui_ImplDX12_CreateFontsTexture(apCommandQueue);
 
