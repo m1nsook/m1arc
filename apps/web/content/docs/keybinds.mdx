@@ -7,8 +7,7 @@ M1 Arc uses a **user-selected** shortcut for its native settings panel. You choo
 Cyberpunk with M1 Arc installed, and can rebind it using the panel.
 
 The chosen key is stored in
-`red4ext/plugins/m1arc/settings.json` as `overlay.hotkey`.
-The menu key is chosen by the player.
+`red4ext/plugins/m1arc/settings.json` as `overlay.hotkey` and `overlay.hotkey_modifiers`. The menu shortcut can use a supported key with Ctrl and/or Shift. Alt, Windows and Escape are reserved for menu capture. Use the keyboard control in the toolbar to rebind it.
 
 The same chosen key opens and closes the panel. Escape is **not**
 required to close it. The framework also includes an emergency
@@ -49,3 +48,8 @@ if M1Arc_ConsumeAction("example.my-mod", "spawn_hotkey") {
 The mod implements the action in its own REDscript code; M1 Arc queues the
 key press as an event.
 See [mod manifests](/mod-manifest) for details.
+
+
+## Quick Search shortcut (1.1.0)
+
+Open the magnifying-glass palette and select an optional shortcut from its preset choices. No shortcut is assigned by default; a binding conflicting with the main menu shortcut cannot be selected. The search shortcut works only inside the open panel, and Escape dismisses the search palette without closing M1 Arc. The choice is stored as overlay.searchShortcut. See [settings and profiles](/settings).

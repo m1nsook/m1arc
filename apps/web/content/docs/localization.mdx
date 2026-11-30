@@ -92,5 +92,24 @@ mod's original name, label, description, group, or choice value.
 Malformed or missing translation files do not prevent a mod from
 loading. The translation file is data only and cannot execute code.
 
-After adding or changing language files, restart Cyberpunk 2077 to
-reload them. See [mod manifests](/mod-manifest) for the base schema.
+Restart Cyberpunk to reload framework locale files. In 1.1.0, Refresh reloads per-mod translation dictionaries without restarting. See [mod manifests](/mod-manifest) for the base schema.
+
+## Translate full descriptions and tabs (1.1.0)
+
+Add optional description and tabs entries to your existing translation file:
+
+~~~json
+{
+  "description": "모드 기능을 설정합니다.",
+  "tabs": {
+    "inventory": { "label": "인벤토리" }
+  },
+  "settings": {
+    "apply": { "buttonLabel": "적용" }
+  }
+}
+~~~
+
+Use the original tab and setting IDs as keys. The original group and tab identities remain unchanged by translation, so conditional controls continue to work. Author names and Nexus links are not translated by these dictionaries.
+
+**1.1.0:** The features marked 1.1.0 below are available in the development build, not in the published 1.0.10 release. See [release status](/development).

@@ -1,6 +1,6 @@
 ---
 title: "Setting types and controls"
-description: "Complete control reference for released M1 Arc."
+description: "Control reference for M1 Arc 1.0.10 and the 1.1.0 schema extensions."
 ---
 
 Every setting has a stable id, kind and label. Use description for help text, group for its section and default for persistent controls. The examples below are individual objects to include inside the settings.json array.
@@ -90,4 +90,56 @@ The default 0 means unassigned. A bound key queues an action with the setting ID
 
 <Callout kind="warning" title="Settings are not gameplay code">A control definition cannot execute a console command, modify inventory or change a stat. Implement those effects in your owning mod.</Callout>
 
-Tabs, group gates, enabledWhen and search keywords are documented separately in the [1.1.0 development preview](/development). They are not part of the published stable contract.
+## Layout and conditional controls (1.1.0)
+
+**1.1.0:** The features marked 1.1.0 below are available in the development build, not in the published 1.0.10 release. See [release status](/development).
+
+| Field | Type | Behavior |
+| --- | --- | --- |
+| `tab` | String | Assigns a control to a tab declared in mod.json |
+| `group` | String | Section within the original tab; defaults to General |
+| `controlsGroup` | Boolean | On a Boolean setting, disables other controls in its original tab and group when false |
+| `enabledWhen` | Object | Requires another setting in the same mod to equal a typed value |
+| `keywords` | String array | Up to 16 non-empty search aliases, each up to 80 bytes |
+
+A Boolean named `enabled` or `active` serves as a master switch. The first matching master governs other controls; master switches remain interactive and cannot declare enabledWhen. Prefer one master switch per mod. Disabled controls retain their values. Conditions can chain across tabs; missing references, incompatible values, dependency cycles and multiple controllers in one group reject registration. Group controllers must be Boolean. Do not attach enabledWhen to a master. Action settings cannot be dependency parents.
+
+~~~json
+[
+  {
+    "id": "enabled",
+    "kind": "boolean",
+    "label": "Enable mod",
+    "default": true
+  },
+  {
+    "id": "process",
+    "kind": "boolean",
+    "label": "Process items",
+    "default": true,
+    "tab": "inventory",
+    "group": "Processing",
+    "controlsGroup": true
+  },
+  {
+    "id": "capacity",
+    "kind": "integer",
+    "label": "Capacity",
+    "default": 500,
+    "min": 50,
+    "max": 5000,
+    "tab": "inventory",
+    "group": "Processing",
+    "enabledWhen": { "setting": "process", "equals": true },
+    "keywords": ["weight", "limit"]
+  }
+]
+~~~
+
+Declare the inventory tab in [mod.json](/mod-manifest) before using this example. UI gating does not prevent native setters or automatically stop gameplay effects. Your REDscript must check the actual master and feature values before running gameplay logic. The framework's native hotkey router separately honors the master Boolean.
+
+## Validation and storage
+
+IDs are stable, unique per mod, and use ASCII letters, digits, underscores, hyphens or periods (maximum 96 bytes). Up to 250 setting definitions are allowed. Every persistent setting requires a typed default. Action buttons have no default. Numeric values are normalized to their declared range; choice values must match one of the defined strings. An inline numeric button must have its own unique action ID. Display labels and translations must not replace setting IDs.
+
+The global player settings file is not the schema. See [mod manifest](/mod-manifest) and [REDscript integration](/integration).

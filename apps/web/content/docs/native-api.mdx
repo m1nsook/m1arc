@@ -20,7 +20,7 @@ The declarations are in [M1Arc.reds](https://github.com/m1nsook/m1arc/blob/main/
 | `M1Arc_GetInt(modId, settingId)` | Int32 | Typed integer getter |
 | `M1Arc_GetFloat(modId, settingId)` | Float | Typed float getter |
 | `M1Arc_GetString(modId, settingId)` | String | Typed string/choice getter |
-| `M1Arc_Revision()` | Int32 | Changes when settings are persisted |
+| `M1Arc_Revision()` | Int32 | Shared revision; advances on persisted changes and successful schema refresh (1.1.0) |
 | `M1Arc_SetJson(modId, settingId, payload)` | Bool | Set JSON value |
 | `M1Arc_SetBool(modId, settingId, value)` | Bool | Set Boolean |
 | `M1Arc_SetInt(modId, settingId, value)` | Bool | Set integer |
@@ -56,6 +56,12 @@ when users change controls.
 For ordinary mod registration without script code, prefer the data-only
 [manifest format](/mod-manifest). The optional scope/subtitle fields
 are *manifest metadata*, not extra native RTTI parameters.
+
+## Compatibility and schema refresh
+
+The native declarations are unchanged between 1.0.10 and the 1.1.0 development branch. Existing file-backed mods can keep their IDs and typed getter/setter calls. Tabs, author metadata and conditional presentation are declared in JSON, not in extra native function parameters.
+
+In 1.1.0, successful Refresh operations advance the shared revision and clear pending actions for the affected mod. Re-read your own values on revision changes. Prefer the file-backed manifest over registering the same ID through M1Arc_RegisterJson; enhanced file-backed definitions are authoritative over subsequent legacy script registrations. Read and write the original IDs even when the panel shows translations or disables a control. See [integration](/integration).
 
 ## Logging and diagnostics (1.0.1+)
 

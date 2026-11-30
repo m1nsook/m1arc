@@ -1,6 +1,6 @@
 ---
 title: "Create your first mod manifest"
-description: "A complete, installable data-only example for M1 Arc 1.0.10."
+description: "A complete data-only example for 1.0.10, with a 1.1.0 extension."
 ---
 
 This tutorial creates a test mod that appears in the in-game panel, saves its values and exposes them to REDscript. It requires the published M1 Arc framework; the example does not alter gameplay by itself.
@@ -97,6 +97,46 @@ let mode: String = M1Arc_GetString("example.inventory", "mode");
 ~~~
 
 The values are preferences, not gameplay commands. Your code must validate the current game state and apply its own effects. Follow the [REDscript integration guide](/integration) for handling queued actions and live updates.
+
+## 6. Extend the example for 1.1.0
+
+Once 1.1.0 is published, the following complete replacement manifest adds tabs and author metadata. Until then, keep the earlier example for 1.0.10. The November 27 development artifact still reports 1.0.10 internally, so for local testing of that exact artifact only, use a minimum of 1.0.10; do not distribute the extended example with that minimum.
+
+~~~json
+{
+  "format": 1,
+  "id": "example.inventory",
+  "name": "Inventory Example",
+  "version": "1.1.0",
+  "scope": "Gameplay",
+  "shortDesc": "Configure an example inventory feature",
+  "requires": { "m1arc": "1.1.0" },
+  "author": "Example Author",
+  "description": "Configure inventory preferences and test conditional controls.",
+  "tabs": [
+    { "id": "general", "label": "General", "icon": "gear" },
+    { "id": "inventory", "label": "Inventory", "icon": "package" }
+  ]
+}
+~~~
+
+Keep every existing setting ID and default from step 3. Add the following new Boolean to your settings.json array and assign the existing capacity, mode, notify and apply controls to the inventory tab with `"tab": "inventory"`. All five controls share the existing Inventory group.
+
+~~~json
+{
+  "id": "inventory_enabled",
+  "kind": "boolean",
+  "label": "Enable inventory controls",
+  "group": "Inventory",
+  "tab": "inventory",
+  "default": true,
+  "controlsGroup": true
+}
+~~~
+
+For example, add `"keywords": ["weight", "limit"]` to capacity and `"enabledWhen": {"setting":"inventory_enabled","equals":true}` to notify. The existing enabled master switch still gates the rest of the panel. Read inventory_enabled in your gameplay code before applying inventory effects. The new field does not replace the original enabled check.
+
+Use Refresh to load the updated JSON during development and confirm that the original values remain. Restart for script changes. See [setting types](/setting-types) for all optional fields.
 
 <LinkCards>
   <LinkCard title="Setting types" href="/setting-types" description="All supported controls and their JSON fields." />

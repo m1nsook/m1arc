@@ -3,7 +3,7 @@ title: "1.1.0 development preview"
 description: "Upcoming features for players and mod authors. Not released."
 ---
 
-<Callout kind="warning" title="Development only">These features are implemented in draft [PR #26](https://github.com/m1nsook/m1arc/pull/26). The published stable version is still 1.0.10. Do not require 1.1.0 in a public mod until the release is available.</Callout>
+<Callout kind="warning" title="Development only">These features are implemented in [PR #26](https://github.com/m1nsook/m1arc/pull/26). The published stable version is still 1.0.10. The November 27 artifact from commit 203a2fe still reports 1.0.10 internally; a manifest requiring 1.1.0 is rejected by that artifact. Use a minimum of 1.0.10 only for local testing of that exact development build. Do not require 1.1.0 in a public mod until the release is available.</Callout>
 
 ## Quick Search
 
@@ -70,4 +70,4 @@ The toolbar Refresh button reloads mod manifests, setting definitions and mod tr
 
 Severity counters, search and filters, a compact table, pause/resume and full-message inspection are built in. Pausing freezes the displayed list, not logging. Copy Diagnostics always uses the live unfiltered report. Clear Logs requires confirmation.
 
-See the [stable manifest reference](/mod-manifest), [native API](/native-api) and [diagnostics guide](/diagnostics) for existing features.
+The full [manifest reference](/mod-manifest), [setting types](/setting-types), [settings guide](/settings), [native API](/native-api) and [diagnostics guide](/diagnostics) now document the version-specific behavior alongside the stable contract.

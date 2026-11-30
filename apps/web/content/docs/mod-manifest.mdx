@@ -3,7 +3,9 @@ title: "Mod manifest"
 description: "mod.json and settings.json reference"
 ---
 
-M1 Arc loads mod metadata and settings definitions from JSON at startup.
+M1 Arc loads mod metadata and settings definitions from JSON at startup. Manifest format 1 remains the contract in 1.0.10 and 1.1.0. The optional additions in 1.1.0 do not change setting IDs, types or stored values.
+
+**1.1.0:** The features marked 1.1.0 below are available in the development build, not in the published 1.0.10 release. See [release status](/development).
 
 ## File structure
 
@@ -27,10 +29,10 @@ numbers, periods, hyphens and underscores (maximum 96 characters).
   "format": 1,
   "id": "example.my-mod",
   "name": "Example Mod",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "scope": "Gameplay",
   "shortDesc": "Configure the mod's gameplay behavior",
-  "requires": { "m1arc": "0.1.0" }
+  "requires": { "m1arc": "1.0.10" }
 }
 ~~~
 
@@ -55,6 +57,55 @@ Without `scope`, M1 Arc uses `Miscellaneous`.
 Without `shortDesc`, the original single-line sidebar row remains.
 Descriptions must be plain strings of **180 UTF-8 bytes or fewer**, without
 control characters or line breaks.
+
+## Manifest fields
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `format` | Yes | Integer 1 |
+| `id` | Yes | Stable mod ID matching its directory |
+| `name` | Yes | Display name, up to 150 bytes |
+| `version` | Yes | Mod version, three numeric components |
+| `requires.m1arc` | No | Minimum compatible framework version, three numeric components |
+| `scope` | No | One of the nine scopes above |
+| `shortDesc` | No | Short display description |
+| `author` | No, 1.1.0 | Display name, up to 120 UTF-8 bytes |
+| `nexusProfile` | No, 1.1.0 | Nexus username, up to 96 ASCII letters, digits, hyphens or underscores |
+| `nexusProject` | No, 1.1.0 | Canonical Cyberpunk 2077 Nexus project URL |
+| `description` | No, 1.1.0 | Full description, up to 1024 UTF-8 bytes |
+| `tabs` | No, 1.1.0 | Ordered tab definitions |
+
+Declare the minimum version that actually supports the features you use. Keep the existing mod version independent from the framework version.
+
+### Author metadata (1.1.0)
+
+Add the following optional fields to your existing format-1 manifest:
+
+~~~json
+{
+  "author": "m1nsook",
+  "nexusProfile": "m1nsook",
+  "nexusProject": "https://www.nexusmods.com/cyberpunk2077/mods/39409",
+  "description": "Configure the mod's gameplay behavior."
+}
+~~~
+
+The sidebar and selected mod header display author and version information. The author link uses the Nexus username to construct its profile URL. The project link accepts only HTTPS URLs under `https://www.nexusmods.com/cyberpunk2077/mods/` with a positive numeric mod ID (optional trailing slash). Invalid optional metadata is omitted without rejecting the mod. Missing full descriptions fall back to the short description. See [localization](/localization) for translations.
+
+### Tabs (1.1.0)
+
+Declare an ordered array of up to 24 tabs in `mod.json`:
+
+~~~json
+{
+  "tabs": [
+    { "id": "general", "label": "General", "icon": "gear" },
+    { "id": "inventory", "label": "Inventory", "icon": "package" }
+  ]
+}
+~~~
+
+Each tab has a unique stable ID and a non-empty label (maximum 96 bytes); icon is optional. Supported icon names: gear, sliders, sword, t-shirt, game-controller, wrench, terminal, map-pin, users, toolbox, package and cube. Unknown icons fall back to text. A setting selects a tab with `"tab": "inventory"`. Unassigned settings use General, created automatically when necessary. Explicit unknown tab IDs reject registration. Omit tabs entirely to keep the legacy layout. See [setting types](/setting-types) for group controllers and dependencies.
 
 ## settings.json
 
@@ -94,11 +145,11 @@ skipped individually and logged; they do not prevent other mods from loading.
 
 Player values are saved centrally in
 `red4ext/plugins/m1arc/settings.json`, never into the mod's schema.
-Manifests are scanned at startup, so restart the game after adding a mod.
+Manifests are scanned at startup. In 1.1.0, the Refresh toolbar action can rescan JSON definitions without restarting; see [settings and profiles](/settings). Installing or changing gameplay code still requires a restart.
 
 ## Buttons, checkboxes and sections
 
-The existing `group` setting now displays a section heading such as
+The `group` field defines a section heading such as
 **Weapons**. To present a Boolean setting as a checkbox instead of the
 default ON/OFF switch, use `"presentation": "checkbox"`.
 
@@ -192,6 +243,12 @@ a bound key queues an action under the setting ID. Use
 REDscript gameplay logic to consume it once. Disabled mods do not
 receive hotkey events. The framework does not execute commands from
 JSON; the mod implements its own behavior.
+
+## Conditional controls and search (1.1.0)
+
+Settings may use `tab`, `controlsGroup`, `enabledWhen` and `keywords`. These fields extend the presentation schema; they do not rename, delete, or automatically change values. A false master Boolean (`enabled` or `active`) disables other controls in the panel. Group switches and explicit dependencies can gate additional controls. The owning mod must still check its preferences before applying gameplay effects.
+
+See the [complete setting reference](/setting-types) for field types, dependency validation and examples, and [the manifest tutorial](/manifest-example) for an installable example.
 
 ## Read the setting from REDscript
 
