@@ -3,6 +3,14 @@ title: "Troubleshooting"
 description: "Diagnose common installation and runtime issues"
 ---
 
+## Check the requirements first
+
+<Callout kind="warning" title="Required dependencies — read before installing">M1 Arc requires Cyberpunk 2077 2.50, RED4ext and REDscript. Install compatible versions of both required mods. You may also need the latest [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe). M1 Arc is a configuration framework, not a gameplay mod: install at least one M1 Arc-compatible gameplay mod and its own dependencies to see useful mod controls. CET is not required by M1 Arc itself.</Callout>
+
+Verify the installed game version and the compatible releases of [RED4ext](https://www.nexusmods.com/cyberpunk2077/mods/2380) and [REDscript](https://www.nexusmods.com/cyberpunk2077/mods/1511). If the DLL fails to load or Windows reports missing runtime libraries, install or repair the latest Microsoft Visual C++ Redistributable (x64) using the official Microsoft download above. Close the game before installing prerequisites, then relaunch it. Follow the [installation guide](/quickstart).
+
+An empty mod list can be normal when only the framework is installed. M1 Arc can open its own panel without a compatible gameplay mod, but it does not add gameplay features by itself. If a compatible mod is installed but absent, check its own requirements and manifest registration below.
+
 ## The game rejects `M1Arc.reds` native declarations
 
 Check that the installed `M1Arc.reds` and `m1arc.dll` come from the
