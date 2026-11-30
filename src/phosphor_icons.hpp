@@ -39,3 +39,5 @@
 #define ARC_ICON_COPY "\xEE\x87\x8A"  // U+E1CA
 
 #define ARC_ICON_SEARCH "\xEE\x8C\x8C" // U+E30C, magnifying-glass
+
+#define ARC_ICON_LINK "\xEE\x8B\xA2" // U+E2E2, link

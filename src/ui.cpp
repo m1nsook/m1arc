@@ -15,6 +15,7 @@
 #include "log_view.hpp"
 #include "setting_rules.hpp"
 #include "quick_search.hpp"
+#include "shortcut_menu.hpp"
 #include <unordered_map>
 #include "mod_manifest.hpp"
 #include "state.hpp"
@@ -605,6 +606,24 @@ const char* ModScopeIcon(std::string_view scope) {
     return ARC_SCOPE_TOOLBOX;
 }
 
+bool& ShortcutPage() { static bool open=false; return open; }
+shortcuts::Config& ShortcutConfig() {
+    static auto config=shortcuts::Load(Store());
+    return config;
+}
+std::optional<shortcuts::Slot>& PendingShortcut() {
+    static std::optional<shortcuts::Slot> slot;
+    return slot;
+}
+bool SaveShortcutConfig(const shortcuts::Config& next) {
+    if (!shortcuts::Save(Store(),next)) {
+        ShowToast(Tr("ui.shortcut.save_failed","Could not save shortcuts"),3.2f,ToastKind::Error);
+        return false;
+    }
+    ShortcutConfig()=next;
+    return true;
+}
+void OpenShortcutPage() { ShortcutPage()=true; LogsMode()=false; }
 void DrawSidebar(const Palette& p, const std::vector<ModView>& mods,
                  float width, float height) {
     // Fixed header above an independently scrollable list. Keep the
@@ -630,15 +649,22 @@ void DrawSidebar(const Palette& p, const std::vector<ModView>& mods,
     ImGui::BeginChild("##arc-nav-scroll",ImVec2(std::max(1.f,width-2.f),
                       std::max(1.f,height-headerHeight)),ImGuiChildFlags_None,0);
     ImDrawList* draw=ImGui::GetWindowDrawList();
+    const auto shortcutLabel=(fonts::HasIcons()?std::string(ARC_ICON_LINK)+"  ":"")+
+        Tr("ui.shortcut.title","Shortcut Menu")+"##shortcut-page";
+    if (ImGui::Selectable(shortcutLabel.c_str(),ShortcutPage(),0,ImVec2(std::max(1.f,width-4.f),36.f))) {
+        PendingShortcut().reset();
+        OpenShortcutPage();
+    }
+    ImGui::Separator();
     if (mods.empty()) {
         // The empty state is intentionally padded, but real mod rows
         // must start flush with the top of the sidebar under the header.
-        ImGui::SetCursorPos(ImVec2(16.f,12.f));
+        ImGui::SetCursorPos(ImVec2(16.f,ImGui::GetCursorPosY()+12.f));
         ImGui::TextDisabled("%s", Tr("ui.no_mods", "NO REGISTERED MODS").c_str());
     } else {
-        ImGui::SetCursorPos(ImVec2(0.f,0.f));
+        ImGui::SetCursorPosX(0.f);
         for (const auto& mod : mods) {
-            const bool selected=SelectedMod()==mod.id;
+            const bool selected=!ShortcutPage() && SelectedMod()==mod.id;
             ImGui::PushID(mod.id.c_str());
             const bool dark=p.paper.x<.2f;
             const ImVec4 hoverBg=selected
@@ -659,8 +685,9 @@ void DrawSidebar(const Palette& p, const std::vector<ModView>& mods,
             const bool hasMetadata=!metadata.empty();
             const float rowHeight=hasDescription && hasMetadata ? 78.f :
                 (hasDescription || hasMetadata ? 70.f : 58.f);
-            if (ImGui::Selectable("##mod-row",selected,0,ImVec2(rowWidth,rowHeight)))
-                SelectedMod()=mod.id;
+            if (ImGui::Selectable("##mod-row",selected,0,ImVec2(rowWidth,rowHeight))) {
+                ShortcutPage()=false; PendingShortcut().reset(); SelectedMod()=mod.id;
+            }
             const bool hovered=ImGui::IsItemHovered();
             const bool held=ImGui::IsItemActive();
 
@@ -812,9 +839,39 @@ void DrawChoice(const ModView& mod,const SettingView& setting,const Palette& p,f
         (void)SetFromUI(mod,setting,setting.choices[(index+1)%count]);
 }
 
+void DrawShortcutLink(const ModView& mod,const SettingView& setting,const Palette& p,bool button) {
+    const auto target=shortcuts::Link(mod,setting,button);
+    const int existing=ShortcutConfig().Find(target);
+    ImGui::PushID(button?"inline-link":"setting-link");
+    if (existing>=0) ImGui::PushStyleColor(ImGuiCol_Button,p.amber);
+    const bool clicked=ImGui::Button(fonts::HasIcons()?ARC_ICON_LINK:"Link",ImVec2(34.f,32.f));
+    if (existing>=0) ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+        const auto caption=existing>=0?Tr("ui.shortcut.manage","Manage shortcut"):Tr("ui.shortcut.add","Add to shortcuts");
+        const auto description=button?setting.buttonLabel:setting.label;
+        ShowTooltip(caption,description,p);
+    }
+    if (clicked) {
+        auto next=ShortcutConfig();
+        if (existing>=0) { PendingShortcut().reset(); OpenShortcutPage(); }
+        else if (const int free=next.Free(); free>=0) {
+            next.slots[free]=target;
+            if (SaveShortcutConfig(next))
+                ShowToast(Tr("ui.shortcut.added","Shortcut added to position ")+std::to_string(free+1),3.2f,ToastKind::Success);
+        } else {
+            PendingShortcut()=target;
+            OpenShortcutPage();
+        }
+    }
+    ImGui::PopID();
+}
 void DrawSetting(const ModView& mod,const SettingView& setting,
                  const Palette& p,float width,bool disabled,const std::string& reason={},bool highlight=false) {
     ImGui::PushID(setting.id.c_str());
+    const float originalWidth=width;
+    const bool links=ShortcutConfig().enabled && width>=220.f;
+    const bool inlineLink=links && !setting.buttonId.empty();
+    if (links) width-=inlineLink?84.f:42.f;
     const bool stacked=width<430.f;
     const float controls=stacked ? std::min(250.f,width) :
         std::min(250.f,std::max(155.f,width*.38f));
@@ -935,11 +992,19 @@ void DrawSetting(const ModView& mod,const SettingView& setting,
     }
     }
     if (disabled) ImGui::EndDisabled();
+    if (links) {
+        ImGui::SetCursorScreenPos(ImVec2(row.x+width+8.f,y));
+        DrawShortcutLink(mod,setting,p,false);
+        if (inlineLink) {
+            ImGui::SetCursorScreenPos(ImVec2(row.x+width+50.f,y));
+            DrawShortcutLink(mod,setting,p,true);
+        }
+    }
 
     // Explicitly register row height with ImGui: SetCursorScreenPos alone
     // did not contribute reliable scrollable content height.
     ImGui::SetCursorScreenPos(row);
-    ImGui::Dummy(ImVec2(std::max(1.f,width),rowHeight));
+    ImGui::Dummy(ImVec2(std::max(1.f,originalWidth),rowHeight));
     ImGui::PopID();
 }
 
@@ -1272,6 +1337,132 @@ bool DrawModTabs(const Palette& p,const ModView& mod,std::string& tab) {
     ImGui::PopStyleVar();
     return changed;
 }
+std::string ShortcutName(const shortcuts::Slot& slot,const shortcuts::Resolved& target) {
+    if (!target.setting) return slot.setting;
+    return !slot.button.empty() || slot.kind=="action"?
+        (target.setting->buttonLabel.empty()?target.setting->label:target.setting->buttonLabel):target.setting->label;
+}
+std::string ShortcutDetail(const shortcuts::Slot& slot,const shortcuts::Resolved& target) {
+    if (!target.Available()) return target.reason;
+    if (!slot.button.empty() || slot.kind=="action" || slot.kind=="hotkey")
+        return Tr("ui.shortcut.execute","Execute");
+    if (slot.kind=="boolean") return target.setting->value==true?
+        Tr("ui.shortcut.on","ON / Toggle off"):Tr("ui.shortcut.off","OFF / Toggle on");
+    return Tr("ui.shortcut.set","Set: ")+SettingValueLabel(*target.mod,*target.setting,slot.value);
+}
+void DrawShortcutPreview(const Palette& p,const std::vector<ModView>& mods) {
+    const float side=std::min(400.f,ImGui::GetContentRegionAvail().x);
+    if (side<160.f) return;
+    const auto top=ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##shortcut-preview",ImVec2(side,side));
+    const ImVec2 center(top.x+side*.5f,top.y+side*.5f);
+    const auto mouse=ImGui::GetMousePos();
+    const float outer=side*.47f, inner=side*.19f;
+    const int hover=ImGui::IsItemHovered()?shortcuts::Direction(mouse.x-center.x,mouse.y-center.y,inner):-1;
+    const auto& config=ShortcutConfig();
+    auto* draw=ImGui::GetWindowDrawList();
+    const auto at=[&](float a,float r){return ImVec2(center.x+std::sin(a)*r,center.y-std::cos(a)*r);};
+    constexpr float step=.7853981633974483f;
+    const auto text=[&](const std::string& value,ImVec2 pos,float maxWidth,ImU32 color) {
+        const auto clipped=FitLabel(value,maxWidth);
+        const auto size=ImGui::CalcTextSize(clipped.c_str());
+        draw->AddText(ImVec2(pos.x-size.x*.5f,pos.y-size.y*.5f),color,clipped.c_str());
+    };
+    for (int i=0;i<static_cast<int>(shortcuts::Count);++i) {
+        const auto& slot=config.slots[i];
+        const auto target=slot?shortcuts::Resolve(mods,*slot):shortcuts::Resolved{};
+        const float angle=i*step,a=angle-step*.5f+.025f,b=angle+step*.5f-.025f;
+        const ImVec2 points[]={at(a,inner),at(a,outer),at(b,outer),at(b,inner)};
+        const bool selected=i==hover;
+        const auto fill=selected && target.Available()?p.amber:slot?p.fill:p.paper;
+        const auto ink=selected && target.Available()?ImVec4(.1f,.11f,.09f,1.f):target.Available()?p.ink:p.muted;
+        draw->AddQuadFilled(points[0],points[1],points[2],points[3],Color(fill));
+        draw->AddPolyline(points,4,Color(selected?p.amber:p.muted),ImDrawFlags_Closed,selected?2.f:1.f);
+        auto pos=at(angle,(inner+outer)*.5f);
+        const float maxWidth=std::max(25.f,side*.20f);
+        text(std::to_string(i+1),ImVec2(pos.x,pos.y-10.f),maxWidth,Color(ink));
+        text(slot?ShortcutName(*slot,target):Tr("ui.shortcut.empty","Empty"),ImVec2(pos.x,pos.y+10.f),maxWidth,Color(ink));
+    }
+    draw->AddCircleFilled(center,inner*.88f,Color(p.bar),48);
+    draw->AddCircle(center,inner*.88f,Color(p.muted),48);
+    if (hover>=0 && config.slots[hover]) {
+        const auto& slot=*config.slots[hover];
+        const auto target=shortcuts::Resolve(mods,slot);
+        text(ShortcutName(slot,target),ImVec2(center.x,center.y-10.f),inner*1.5f,Color(p.barText));
+        text(ShortcutDetail(slot,target),ImVec2(center.x,center.y+10.f),inner*1.5f,Color(p.barText));
+    } else {
+        text(Tr("ui.shortcut.title","Shortcut Menu"),ImVec2(center.x,center.y-10.f),inner*1.5f,Color(p.barText));
+        text(Tr("ui.shortcut.preview","Preview"),ImVec2(center.x,center.y+10.f),inner*1.5f,Color(p.barText));
+    }
+}
+void DrawShortcutPage(const Palette& p,const std::vector<ModView>& mods,float width,float height) {
+    ImGui::BeginChild("##shortcut-page-content",ImVec2(width,height),ImGuiChildFlags_None,0);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,ImVec2(8.f,8.f));
+    ImGui::SetCursorPosY(12.f);
+    ImGui::Indent(16.f);
+    auto next=ShortcutConfig();
+    if (fonts::titleBold) ImGui::PushFont(fonts::titleBold);
+    ImGui::TextUnformatted(Tr("ui.shortcut.title","Shortcut Menu").c_str());
+    if (fonts::titleBold) ImGui::PopFont();
+    ImGui::TextDisabled("%s",Tr("ui.shortcut.experimental","EXPERIMENTAL / IN-PANEL PREVIEW").c_str());
+    ImGui::Separator();
+    if (ImGui::Checkbox(Tr("ui.shortcut.enable","Enable Shortcut Menu").c_str(),&next.enabled)) {
+        if (SaveShortcutConfig(next) && !next.enabled) PendingShortcut().reset();
+    }
+    ImGui::TextWrapped("%s",Tr("ui.shortcut.help","Link existing settings from their rows. Numeric and choice shortcuts remember the value at assignment. This preview does not execute actions. Gameplay input will be added separately.").c_str());
+    if (PendingShortcut()) {
+        ImGui::TextWrapped("%s",Tr("ui.shortcut.full","All eight positions are assigned. Replace a shortcut or remove one to make space.").c_str());
+        ImGui::TextWrapped("%s",(Tr("ui.shortcut.pending","Pending: ")+PendingShortcut()->mod+" / "+PendingShortcut()->setting).c_str());
+        if (ImGui::Button(Tr("ui.cancel","Cancel").c_str())) PendingShortcut().reset();
+    }
+    for (int i=0;i<static_cast<int>(shortcuts::Count);++i) {
+        ImGui::PushID(i);
+        next=ShortcutConfig();
+        const auto slot=next.slots[i];
+        ImGui::Separator();
+        ImGui::Text("%02d",i+1);
+        ImGui::SameLine();
+        if (slot) {
+            const auto target=shortcuts::Resolve(mods,*slot);
+            ImGui::TextUnformatted(ShortcutName(*slot,target).c_str());
+            ImGui::TextDisabled("%s",((target.mod?target.mod->title:slot->mod)+" / "+ShortcutDetail(*slot,target)).c_str());
+        } else ImGui::TextDisabled("%s",Tr("ui.shortcut.empty","Empty").c_str());
+        ImGui::BeginDisabled(i==0);
+        if (ImGui::Button(Tr("ui.shortcut.up","Up").c_str())) {
+            std::swap(next.slots[i],next.slots[i-1]); SaveShortcutConfig(next);
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(i==static_cast<int>(shortcuts::Count)-1);
+        if (ImGui::Button(Tr("ui.shortcut.down","Down").c_str())) {
+            std::swap(next.slots[i],next.slots[i+1]); SaveShortcutConfig(next);
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!slot);
+        if (ImGui::Button(Tr("ui.shortcut.remove","Remove").c_str())) {
+            next.slots[i].reset(); SaveShortcutConfig(next);
+        }
+        ImGui::EndDisabled();
+        if (PendingShortcut() && ShortcutConfig().enabled) {
+            ImGui::SameLine();
+            if (ImGui::Button(Tr("ui.shortcut.replace","Assign here").c_str())) {
+                next=ShortcutConfig();
+                if (next.Find(*PendingShortcut())<0) {
+                    next.slots[i]=*PendingShortcut();
+                    if (SaveShortcutConfig(next)) PendingShortcut().reset();
+                } else PendingShortcut().reset();
+            }
+        }
+        ImGui::PopID();
+    }
+    ImGui::Separator();
+    DrawShortcutPreview(p,mods);
+    ImGui::Unindent(16.f);
+    ImGui::PopStyleVar();
+    ImGui::EndChild();
+}
+
 void DrawDetail(const Palette& p, const std::vector<ModView>& mods,
                 float width, float height) {
     ImGui::BeginChild("##arc-detail",ImVec2(width,height),ImGuiChildFlags_None,
@@ -2150,7 +2341,9 @@ void DrawArcUI() {
         const float navWidth = std::min(320.f,std::max(100.f,area.x*.26f));
         DrawSidebar(palette,mods,navWidth,area.y);
         ImGui::SameLine(0.f,0.f);
+        if (searchRequested) ShortcutPage()=false;
         if (LogsMode()) DrawLogs(palette,mods,std::max(0.f,area.x-navWidth),area.y);
+        else if (ShortcutPage()) { input.SetTextEntryActive(false); DrawShortcutPage(palette,mods,std::max(0.f,area.x-navWidth),area.y); }
         else { input.SetTextEntryActive(false); DrawDetail(palette,mods,std::max(0.f,area.x-navWidth),area.y); }
         DrawQuickSearch(palette,mods,original,searchRequested,refreshRequested);
         ImGui::PopStyleVar();

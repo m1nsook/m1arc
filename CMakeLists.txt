@@ -123,6 +123,10 @@ if(BUILD_TESTING)
     target_link_libraries(m1arc_registry_tests PRIVATE m1arc_registry)
     add_test(NAME registry COMMAND m1arc_registry_tests)
 
+    add_executable(m1arc_shortcut_menu_tests tests/shortcut_menu_tests.cpp)
+    target_link_libraries(m1arc_shortcut_menu_tests PRIVATE m1arc_registry)
+    add_test(NAME shortcut_menu COMMAND m1arc_shortcut_menu_tests)
+
     add_executable(m1arc_manifest_tests tests/mod_manifest_tests.cpp)
     target_link_libraries(m1arc_manifest_tests PRIVATE m1arc_registry)
     add_test(NAME manifests COMMAND m1arc_manifest_tests)
