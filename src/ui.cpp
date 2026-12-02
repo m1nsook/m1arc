@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "toast_queue.hpp"
 #include "fonts.hpp"
 #include "upgrade.hpp"
 #include "nexus_icon.hpp"
@@ -92,12 +93,6 @@ ThemeState& Theme() {
     return state;
 }
 
-struct Toast {
-    std::string text;
-    float elapsed  = 0.f;
-    float duration = 3.2f;
-    ToastKind kind = ToastKind::Info;
-};
 std::mutex& ToastMutex() { static std::mutex mutex; return mutex; }
 std::deque<Toast>& ToastQueue() {
     static std::deque<Toast> queue;
@@ -548,7 +543,7 @@ void DrawToasts(ImGuiViewport* viewport, const ImVec2& panelPos,
     // Prefer a floating card below the panel (user reference). If the
     // viewport is short, keep it visible rather than rendering offscreen.
     const float width = std::min(680.f, std::max(1.f, viewport->Size.x - 36.f));
-    const std::string statusLabel = Tr(labelKey, label);
+    const std::string statusLabel = ToastStatusLabel(Tr(labelKey, label), toast);
     ImFont* statusFont=fonts::label ? fonts::label : ImGui::GetFont();
     ImFont* messageFont=fonts::body ? fonts::body : ImGui::GetFont();
     const float statusSize=14.f;
@@ -1920,7 +1915,7 @@ void DrawWelcome(const Palette& p) {
             from.empty() ? "Thank you for choosing M1 Arc!" :
                 "Thank you for updating M1 Arc! Your existing mod settings have been preserved.").c_str());
         if (fonts::caption) ImGui::PushFont(fonts::caption);
-        ImGui::TextWrapped("%s",Tr("ui.welcome_discussion","Share feedback, report issues or join the discussion on Nexus Mods.").c_str());
+        ImGui::TextWrapped("%s",Tr("ui.welcome_discussion","Share feedback on Nexus Mods or join the official Discord for support, issue reports and development feedback.").c_str());
         if (fonts::caption) ImGui::PopFont();
         ImGui::Spacing();
         const std::string discussion=Tr("ui.welcome_nexus","Join discussion on Nexus Mods");
@@ -1942,6 +1937,11 @@ void DrawWelcome(const Palette& p) {
             if (reinterpret_cast<INT_PTR>(result)<=32)
                 ShowToast(Tr("toast.welcome_link_failed","Could not open Nexus Mods"),3.2f,ToastKind::Error);
         }
+        const std::string discord=Tr("ui.welcome_discord","Join Discord for support");
+        const std::string discordButton=(fonts::HasIcons() ? std::string(ARC_ICON_DISCORD "  ") : std::string())+
+            discord+"###welcome-discord";
+        if (ImGui::Button(discordButton.c_str(),ImVec2(-1.f,36.f)))
+            OpenOfficialLink("https://discord.gg/mAYhepremH");
         ImGui::PushStyleColor(ImGuiCol_Button,p.amber);
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(.98f,.76f,.28f,1.f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive,ImVec4(.84f,.59f,.08f,1.f));
@@ -1965,11 +1965,7 @@ void ShowToast(std::string message, float seconds, ToastKind kind) {
     if (message.empty()) return;
     std::lock_guard lock(ToastMutex());
     auto& queue = ToastQueue();
-    if (std::any_of(queue.begin(),queue.end(),[&](const Toast& toast) {
-            return toast.kind==kind && toast.text==message;
-        })) return;
-    queue.push_back({std::move(message), 0.f, std::max(0.6f, seconds), kind});
-    while (queue.size() > 4) queue.pop_front(); // bounded backlog
+    EnqueueToast(queue, std::move(message), seconds, kind);
 }
 
 // Quick Search is native and offline: every result is a navigation target

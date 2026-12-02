@@ -104,6 +104,11 @@ int main() {
     const auto english = read("en_US.json");
     const auto polish = read("pl_PL.json");
     const auto korean = read("ko_KR.json");
+    for (const auto* key : {"ui.welcome_discussion", "ui.welcome_discord"}) {
+        REQUIRE(english.contains(key) && !english.at(key).get<std::string>().empty());
+        REQUIRE(polish.contains(key) && !polish.at(key).get<std::string>().empty());
+        REQUIRE(korean.contains(key) && !korean.at(key).get<std::string>().empty());
+    }
     unsigned controllerStrings = 0;
     for (const auto& [key, text] : english.items()) {
         if (!key.starts_with("pad.")) continue;
