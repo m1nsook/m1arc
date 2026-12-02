@@ -40,8 +40,11 @@ HRESULT STDMETHODCALLTYPE OnResizeQueues(IDXGISwapChain3* chain, UINT count,
     UINT width, UINT height, DXGI_FORMAT format, UINT flags, const UINT* masks,
     IUnknown* const* queues)
 {
-    std::lock_guard presentation(PresentationMutex());
-    Renderer::Get().ResetForChain(chain);
+    PresentationResize resizing;
+    {
+        std::lock_guard presentation(PresentationMutex());
+        Renderer::Get().ResetForChain(chain);
+    }
     const auto hr = resizeHooks[Slot].original(chain, count, width, height, format, flags, masks, queues);
     if (FAILED(hr) || !queues) return hr;
 

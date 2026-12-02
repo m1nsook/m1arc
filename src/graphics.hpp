@@ -16,7 +16,15 @@
 #include "graphics_retry.hpp"
 
 namespace m1arc {
-std::recursive_mutex& PresentationMutex() noexcept;
+std::mutex& PresentationMutex() noexcept;
+class PresentationResize {
+public:
+    PresentationResize() noexcept;
+    ~PresentationResize();
+    PresentationResize(const PresentationResize&) = delete;
+    PresentationResize& operator=(const PresentationResize&) = delete;
+    static bool Pending() noexcept;
+};
 std::uintptr_t ResolveGameSymbol(std::uint32_t hash) noexcept;
 
 struct GameFrame {
@@ -36,6 +44,7 @@ public:
     void PrepareFrame() noexcept;
     void Reset(bool shutdown = false) noexcept;
     void ResetForChain(IDXGISwapChain* chain) noexcept;
+    void FrameMissing(std::int32_t index) noexcept;
 private:
     Renderer() = default;
     bool Initialize(const GameFrame& frame) noexcept;
@@ -59,6 +68,7 @@ private:
     std::array<ImDrawData,3> staging_{};
     ImGuiStyle style_{};
     SIZE size_{};
+    std::int32_t activeIndex_ = 0;
     HWND window_ = nullptr;
     GraphicsRetry retry_;
     bool initialized_ = false;

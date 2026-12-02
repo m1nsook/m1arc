@@ -26,6 +26,7 @@ constexpr std::array<std::uint32_t,4> kTickHashes{
 constexpr std::size_t kSwapchains = 0xCEBF48;
 constexpr std::size_t kDeviceStride = 0xB0;
 constexpr int kMaxDevice = 48;
+std::atomic_uint pendingResizes{0};
 
 // The same REDengine device layout and resolver hashes as the verified
 // m1core/core/src/reverse/RenderContext.h + D3D12_Hooks.cpp.
@@ -96,11 +97,15 @@ GameFrame DiscoverGameFrame(std::int32_t deviceIndex) noexcept
     return frame;
 }
 
-std::recursive_mutex& PresentationMutex() noexcept
+std::mutex& PresentationMutex() noexcept
 {
-    static std::recursive_mutex mutex;
+    static std::mutex mutex;
     return mutex;
 }
+
+PresentationResize::PresentationResize() noexcept { ++pendingResizes; }
+PresentationResize::~PresentationResize() { --pendingResizes; }
+bool PresentationResize::Pending() noexcept { return pendingResizes.load() != 0; }
 
 Renderer& Renderer::Get() noexcept
 {
@@ -123,6 +128,12 @@ void Renderer::ResetForChain(IDXGISwapChain* chain) noexcept
         SUCCEEDED(chain->QueryInterface(IID_PPV_ARGS(&target))) &&
         SUCCEEDED(swapchain_.As(&active)) && target.Get() == active.Get())
         Reset();
+}
+
+void Renderer::FrameMissing(std::int32_t index) noexcept
+{
+    std::lock_guard lock(mutex_);
+    if (initialized_ && index == activeIndex_) Reset();
 }
 
 void Renderer::Reset(bool shutdown) noexcept
@@ -157,6 +168,7 @@ void Renderer::Reset(bool shutdown) noexcept
     device_.Reset();
     size_ = {};
     window_ = nullptr;
+    activeIndex_ = 0;
     initialized_ = false;
     retry_.Reset();
     if (shutdown && ownContext_) {
@@ -227,18 +239,18 @@ bool Renderer::Initialize(const GameFrame& frame) noexcept
     if (!check("swapchain.GetDevice", swapchain_->GetDevice(IID_PPV_ARGS(&device_))))
         goto fail;
     queueDetails.adapter = device_->GetAdapterLuid();
-    if (PresentationQueueUnsupported(*swapchain_)) {
+    if (PresentationQueueUnsupported(*swapchain_.Get())) {
         method = "dxgi.ResizeBuffers1";
         check("queue.unsupportedPerBufferQueues", DXGI_ERROR_UNSUPPORTED);
         goto fail;
     }
-    if (!check("queue.notAssociated", FindPresentationQueue(*swapchain_, queue_, method)) || !queue_) {
+    if (!check("queue.notAssociated", FindPresentationQueue(*swapchain_.Get(), queue_, method)) || !queue_) {
         if (SUCCEEDED(hr)) check("queue.notAssociated", E_NOINTERFACE);
         goto fail;
     }
     {
         const char* operation = nullptr;
-        const auto result = ValidatePresentationQueue(*device_, *queue_, queueDetails, operation);
+        const auto result = ValidatePresentationQueue(*device_.Get(), *queue_.Get(), queueDetails, operation);
         if (!check(operation, result)) goto fail;
     }
     if (!check("device.CreateFence", device_->CreateFence(0, D3D12_FENCE_FLAG_NONE,
@@ -320,6 +332,7 @@ bool Renderer::Initialize(const GameFrame& frame) noexcept
         check(error.stage ? error.stage : "ImGui.DX12.CreateDeviceObjects", error.code);
         goto fail;
     }
+    activeIndex_ = frame.deviceIndex;
     initialized_ = true;
     report(true, retry_.Attempts() > 1 ? "recovered" : "initialized", S_OK);
     retry_.Reset();
@@ -517,9 +530,9 @@ void RenderBridge::Uninstall() noexcept
 void* RenderBridge::OnPresent(std::int32_t* index,std::uint8_t sync,UINT interval)
 {
     auto& bridge=Get();
-    if (index && bridge.originalPresent_) {
+    if (index && bridge.originalPresent_ && !PresentationResize::Pending()) {
         std::lock_guard presentation(PresentationMutex());
-        const auto frame=DiscoverGameFrame(*index);
+        const auto frame=PresentationResize::Pending() ? GameFrame{} : DiscoverGameFrame(*index);
         if (frame.window && (frame.window == InputRouter::Get().Window() ||
                              frame.window == GetForegroundWindow())) {
             if (!InputRouter::Get().Attach(frame.window)) {
@@ -531,14 +544,19 @@ void* RenderBridge::OnPresent(std::int32_t* index,std::uint8_t sync,UINT interva
                         static_cast<unsigned long>(error));
                     bridge.LogWarn(message);
                 }
-            } else if (bridge.inputAttachFailed_.exchange(false)) {
-                bridge.LogInfo("m1arc: input window attachment recovered");
+                InputRouter::Get().SetRendererReady(false);
+            } else {
+                if (bridge.inputAttachFailed_.exchange(false))
+                    bridge.LogInfo("m1arc: input window attachment recovered");
+                if (!bridge.frameFound_.exchange(true))
+                    bridge.LogInfo("m1arc: game DX12 frame discovered");
+                Renderer::Get().Present(frame);
             }
-            if (!bridge.frameFound_.exchange(true))
-                bridge.LogInfo("m1arc: game DX12 frame discovered");
-            Renderer::Get().Present(frame);
-        } else if (!bridge.frameMissing_.exchange(true))
-            bridge.LogWarn("m1arc: game renderer not ready; ImGui deferred");
+        } else if (!frame.swapchain && !PresentationResize::Pending()) {
+            Renderer::Get().FrameMissing(*index);
+            if (!bridge.frameMissing_.exchange(true))
+                bridge.LogWarn("m1arc: game renderer not ready; ImGui deferred");
+        }
     }
     return bridge.originalPresent_ ?
            bridge.originalPresent_(index,sync,interval) : nullptr;
@@ -549,17 +567,22 @@ void* RenderBridge::OnResize(std::uint32_t a,std::uint32_t b,
     auto& bridge=Get();
     // Just as in verified m1core: invalidate graphics but keep visible UI
     // intent and shortcut across Alt+Tab/fullscreen changes.
-    std::lock_guard presentation(PresentationMutex());
-    const auto frame = e ? DiscoverGameFrame(*e) : GameFrame{};
-    if (frame.swapchain) Renderer::Get().ResetForChain(frame.swapchain);
-    else Renderer::Get().Reset();
+    PresentationResize resizing;
+    {
+        std::lock_guard presentation(PresentationMutex());
+        Renderer::Get().Reset();
+    }
     return bridge.originalResize_ ? bridge.originalResize_(a,b,c,d,e) : nullptr;
 }
 void* RenderBridge::OnShutdown(std::uint64_t a,std::uint64_t b,
                                std::uint64_t c,std::uint64_t d)
 {
     auto& bridge=Get();
-    Renderer::Get().Reset(true);
+    PresentationResize shuttingDown;
+    {
+        std::lock_guard presentation(PresentationMutex());
+        Renderer::Get().Reset(true);
+    }
     return bridge.originalShutdown_ ?
            bridge.originalShutdown_(a,b,c,d) : nullptr;
 }
