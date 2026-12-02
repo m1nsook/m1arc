@@ -1,3 +1,5 @@
+#include "controller_experiment.hpp"
+#include <fstream>
 #include "upgrade.hpp"
 #include "check.hpp"
 #include <filesystem>
@@ -10,16 +12,20 @@ int main() {
     StateStore store;
     store.Configure(path);
     REQUIRE(store.Ready());
-    REQUIRE(!upgrade::ExperimentalGamepadEnabled(nlohmann::json::parse(store.Snapshot())));
-    REQUIRE(!upgrade::ExperimentalGamepadEnabled({{"overlay", {{"experimental_gamepad", "true"}}}}));
+    const auto experimentFolder=path.parent_path()/"controller-experiment-test";
+    std::filesystem::create_directories(experimentFolder);
+    const auto marker=experimentFolder/kControllerExperimentMarker;
+    REQUIRE(!ControllerExperimentInstalled(experimentFolder));
     REQUIRE(store.Update([](auto& d) { d["overlay"]["experimental_gamepad"] = true; }));
-    StateStore enabled;
-    enabled.Configure(path);
-    REQUIRE(upgrade::ExperimentalGamepadEnabled(nlohmann::json::parse(enabled.Snapshot())));
-    REQUIRE(store.Update([](auto& d) { d["overlay"]["experimental_gamepad"] = false; }));
-    StateStore disabled;
-    disabled.Configure(path);
-    REQUIRE(!upgrade::ExperimentalGamepadEnabled(nlohmann::json::parse(disabled.Snapshot())));
+    REQUIRE(!ControllerExperimentInstalled(experimentFolder)); // legacy JSON cannot enable
+    std::filesystem::create_directory(marker);
+    REQUIRE(!ControllerExperimentInstalled(experimentFolder)); // directories do not enable
+    std::filesystem::remove(marker);
+    { std::ofstream flag(marker); flag << "M1 Arc controller experiment"; }
+    REQUIRE(ControllerExperimentInstalled(experimentFolder));
+    std::filesystem::remove(marker);
+    REQUIRE(!ControllerExperimentInstalled(experimentFolder));
+    std::filesystem::remove(experimentFolder);
     REQUIRE(upgrade::Version("1.0.10")>upgrade::Version("1.0.2"));
     REQUIRE(store.Update([](auto& d){
         d["overlay"]={{"hotkey",32},{"dark",true}};
@@ -91,7 +97,7 @@ int main() {
     REQUIRE(upgrade::Prepare(again));
     auto migrated = nlohmann::json::parse(again.Snapshot());
     REQUIRE(upgrade::SavedShortcut(migrated)==chord);
-    REQUIRE(!upgrade::ExperimentalGamepadEnabled(migrated));
+    REQUIRE(!ControllerExperimentInstalled(experimentFolder));
     REQUIRE(upgrade::SavedControllerShortcut(migrated)==0);
     REQUIRE(upgrade::KeyboardShortcutEnabled(migrated));
     REQUIRE(migrated["overlay"]==previous110["overlay"]);

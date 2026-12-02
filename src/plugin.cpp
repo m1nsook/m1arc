@@ -13,6 +13,7 @@
 #include "upgrade.hpp"
 #include "disk_logs.hpp"
 #include "system_diagnostics.hpp"
+#include "controller_experiment.hpp"
 
 
 #include <RED4ext/Api/v1/GameState.hpp>
@@ -363,6 +364,8 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(
 
     const auto folder=ModuleDirectory();
     if (folder.empty()) return false;
+    const bool controllerExperiment=m1arc::ControllerExperimentInstalled(folder);
+    m1arc::InputRouter::Get().ConfigureControllerExperiment(controllerExperiment);
     const auto logRoot=folder.parent_path().parent_path()/L"logs"/L"m1arc-logs";
     const bool diskReady=m1arc::LocalLogs().Configure(logRoot);
     const auto info=[&](const std::string& line) {
@@ -399,9 +402,8 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(
         diagnostic("[Startup] M1 Arc " M1ARC_BUILD_VERSION " | Game executable: "+gameVersion+
                    " | RED4ext DLL: "+loaderVersion);
         for (const auto& line:m1arc::diagnostics::SystemSummary()) diagnostic(line);
-        const auto doc=nlohmann::json::parse(m1arc::Store().Snapshot(),nullptr,false);
         diagnostic(std::string("[Settings] Store: ")+(m1arc::Store().Ready() ? "ready" : "unavailable")+
-                   " | Experimental gamepad: "+(m1arc::upgrade::ExperimentalGamepadEnabled(doc) ? "enabled" : "disabled"));
+                   " | Experimental gamepad: "+(controllerExperiment ? "enabled (marker present)" : "disabled (marker absent)"));
         diagnostic("[Mods] Manifest discovery: "+std::to_string(manifestReport.registered)+" registered; "+
                    std::to_string(manifestReport.rejected)+" rejected");
     } catch (...) { /* Diagnostics are optional. */ }

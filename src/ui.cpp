@@ -1826,7 +1826,7 @@ void DrawRebindModal(const Palette& p) {
             else saveFailed();
         }
         ImGui::EndDisabled();
-        if (input.HasKey()) {
+        if (input.HasKey() && input.ExperimentalGamepadEnabled()) {
             ImGui::SameLine();
             const auto enabled = input.KeyboardEnabled();
             if (ImGui::Button((Tr(enabled ? "pad.disable_key" : "pad.enable_key","")+"##key").c_str(),
@@ -1834,14 +1834,10 @@ void DrawRebindModal(const Palette& p) {
         }
         ImGui::PopItemFlag();
 
-        if (input.IsRecording()) {
-            ImGui::Spacing();
-            bool enabled = input.ExperimentalGamepadEnabled();
-            if (ImGui::Checkbox(Tr("pad.experimental","").c_str(), &enabled) &&
-                !input.SetExperimentalGamepad(enabled)) saveFailed();
-            ImGui::TextWrapped("%s", Tr("pad.experimental_help","").c_str());
-        }
         if (input.IsRecording() && input.ExperimentalGamepadEnabled()) {
+            ImGui::Spacing();
+            ImGui::TextDisabled("%s", Tr("pad.experimental","Experimental Gamepad Support").c_str());
+            ImGui::TextWrapped("%s", Tr("pad.experimental_help","").c_str());
             ImGui::SeparatorText(Tr("pad.controller","").c_str());
             const auto chord = padCandidate ? padCandidate : padBinding;
             const auto padLabel = padCapturing ? Tr("pad.listening","") :

@@ -45,12 +45,6 @@ inline int SavedShortcut(const json& doc) {
         return ValidMenuShortcut(key,mods) ? PackMenuShortcut(key,mods) : 0;
     } catch (...) { return 0; }
 }
-inline bool ExperimentalGamepadEnabled(const json& doc) {
-    const auto overlay = doc.find("overlay");
-    if (overlay == doc.end() || !overlay->is_object()) return false;
-    const auto enabled = overlay->find("experimental_gamepad");
-    return enabled != overlay->end() && enabled->is_boolean() && enabled->get<bool>();
-}
 inline bool KeyboardShortcutEnabled(const json& doc) {
     const auto overlay=doc.find("overlay");
     if (overlay==doc.end() || !overlay->is_object()) return true;

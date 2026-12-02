@@ -187,6 +187,14 @@ jobs:
           $sums = @(
             "$((Get-FileHash -Algorithm SHA256 $cleanZip).Hash.ToLowerInvariant())  $cleanZip"
           )
+          # Optional controller feature flag is deliberately packaged separately.
+          $controllerZip = "m1arc-$tag-controller-experiment.zip"
+          $controllerRoot = "controller-experiment-package"
+          $controllerDir = Join-Path $controllerRoot "red4ext/plugins/m1arc"
+          New-Item -ItemType Directory -Force $controllerDir | Out-Null
+          Set-Content -Path (Join-Path $controllerDir "controller-experiment.enable") -Value "Optional M1 Arc XInput controller experiment. Delete this file and restart Cyberpunk to disable." -Encoding ascii
+          Compress-Archive -Path "$controllerRoot/red4ext" -DestinationPath $controllerZip -CompressionLevel Optimal
+          $sums += "$((Get-FileHash -Algorithm SHA256 $controllerZip).Hash.ToLowerInvariant())  $controllerZip"
           $previewZip = ""
           # A separate, explicit development ZIP enables the existing UI
           # fixture so the player can check toasts, sidebar icons and labels.
@@ -214,6 +222,7 @@ jobs:
           "release_tag=$tag" >> $env:GITHUB_OUTPUT
           "release_zip=$cleanZip" >> $env:GITHUB_OUTPUT
           "preview_zip=$previewZip" >> $env:GITHUB_OUTPUT
+          "controller_zip=$controllerZip" >> $env:GITHUB_OUTPUT
           "release_sha=$checksumFile" >> $env:GITHUB_OUTPUT
       - name: Verify both ZIP layouts and UI Test marker isolation
         shell: pwsh
@@ -236,6 +245,7 @@ jobs:
               }
               if ("red4ext/plugins/m1arc/settings.json" -in $paths) { throw "Personal settings in release: $zipPath" }
               if (@($paths | Where-Object { $_ -like "red4ext/plugins/m1arc/mods/*" }).Count -gt 0) { throw "Bundled mod definitions in release: $zipPath" }
+              if ("red4ext/plugins/m1arc/controller-experiment.enable" -in $paths) { throw "Controller marker leaked into main or UI test ZIP" }
               $marker = "red4ext/plugins/m1arc/dev-preview.enabled" -in $paths
               if ($marker -ne $expectUiTest) { throw "Incorrect UI Test marker: $zipPath" }
               if ($paths -match '\.exe$') { throw "Standalone executable in install ZIP: $zipPath" }
@@ -243,6 +253,13 @@ jobs:
           }
           AssertPackage $cleanZip $false
           if ($uiTestZip) { AssertPackage $uiTestZip $true }
+          $optional = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "${{ steps.package.outputs.controller_zip }}"))
+          try {
+            $entries = @($optional.Entries | Where-Object { $_.Name } | ForEach-Object { $_.FullName.Replace("\","/") })
+            if ($entries.Count -ne 1 -or $entries[0] -ne "red4ext/plugins/m1arc/controller-experiment.enable") {
+              throw "Controller experiment archive must contain only its marker"
+            }
+          } finally { $optional.Dispose() }
       - name: Create draft or publish release
         if: github.ref == 'refs/heads/main' && !inputs.artifacts_only
         shell: pwsh
@@ -285,7 +302,8 @@ jobs:
           }
           $files = @(
             "${{ steps.package.outputs.release_zip }}",
-            "${{ steps.package.outputs.release_sha }}"
+            "${{ steps.package.outputs.release_sha }}",
+            "${{ steps.package.outputs.controller_zip }}"
           )
           if ($draft -and "${{ steps.package.outputs.preview_zip }}") {
             $files += "${{ steps.package.outputs.preview_zip }}"
@@ -304,6 +322,7 @@ jobs:
             ${{ steps.package.outputs.release_zip }}
             ${{ steps.package.outputs.release_sha }}
             ${{ steps.package.outputs.preview_zip }}
+            ${{ steps.package.outputs.controller_zip }}
           if-no-files-found: error
           retention-days: 30
 

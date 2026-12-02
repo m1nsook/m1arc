@@ -29,11 +29,12 @@ public:
     void UpdateGamepads() noexcept; // called on the ImGui frame thread
     bool OwnsGamepad(unsigned slot) const noexcept;
     bool ExperimentalGamepadEnabled() const noexcept { return experimentalGamepad_.load(); }
-    bool SetExperimentalGamepad(bool enabled) noexcept;
+    // Startup-only opt-in, independent of persisted settings.
+    void ConfigureControllerExperiment(bool installed) noexcept { experimentalGamepad_.store(installed); }
     bool HasConfiguredInput() const noexcept {
-        return HasKey() || controllerConfigured_.load() || !KeyboardEnabled();
+        return HasKey() || (ExperimentalGamepadEnabled() && (controllerConfigured_.load() || !KeyboardEnabled()));
     }
-    bool KeyboardEnabled() const noexcept { return keyboardEnabled_.load(); }
+    bool KeyboardEnabled() const noexcept { return !ExperimentalGamepadEnabled() || keyboardEnabled_.load(); }
     bool SetKeyboardEnabled(bool enabled) noexcept;
     ControllerButtons ControllerBinding() const noexcept { return controllerBinding_.load(); }
     static std::string DescribeController(ControllerButtons buttons);

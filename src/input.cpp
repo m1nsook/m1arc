@@ -53,7 +53,6 @@ void InputRouter::ReadKeyFromSettings() noexcept
 {
     try {
         const auto doc = nlohmann::json::parse(Store().Snapshot());
-        experimentalGamepad_.store(upgrade::ExperimentalGamepadEnabled(doc));
         shortcut_.store(upgrade::SavedShortcut(doc));
         keyboardEnabled_.store(upgrade::KeyboardShortcutEnabled(doc));
         controllerBinding_.store(upgrade::SavedControllerShortcut(doc));
@@ -223,25 +222,10 @@ void InputRouter::UpdateGamepads() noexcept
                                  frame.available && IsOpen());
 }
 
-bool InputRouter::SetExperimentalGamepad(bool enabled) noexcept
-{
-    std::lock_guard lock(stateMutex_);
-    if (!Store().Update([enabled](nlohmann::json& doc) {
-        doc["overlay"]["experimental_gamepad"] = enabled;
-    })) return false;
-    experimentalGamepad_.store(enabled);
-    ResetControllersLocked();
-    if (!enabled) {
-        UninstallGamepadIsolation();
-        isolationAttempted_ = false;
-    }
-    return true;
-}
-
 bool InputRouter::SetKeyboardEnabled(bool enabled) noexcept
 {
     std::lock_guard lock(stateMutex_);
-    if (!HasKey() || !Store().Update([&](nlohmann::json& doc) {
+    if ((!enabled && !ExperimentalGamepadEnabled()) || !HasKey() || !Store().Update([&](nlohmann::json& doc) {
         doc["overlay"]["keyboard_shortcut_enabled"] = enabled;
     })) return false;
     keyboardEnabled_.store(enabled);

@@ -2,7 +2,7 @@
   "name": "English",
   "strings": {
     "pad.experimental": "Experimental Gamepad Support",
-    "pad.experimental_help": "Optional XInput support. Physical controller validation is pending.",
+    "pad.experimental_help": "Enabled by the optional controller experiment file. Remove it and restart the game to disable support. Physical controller validation is pending.",
     "pad.needs_modifier": "Add another button to use A or B in a shortcut.",
     "pad.keyboard": "Keyboard shortcut",
     "pad.controller": "Controller shortcut",

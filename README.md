@@ -24,26 +24,21 @@ Close the game and extract the complete new game-root ZIP over the previous inst
 
 On first launch, choose **Capture** under **Keyboard shortcut**. Controller shortcut controls appear after you opt in to Experimental Gamepad Support. For a keyboard shortcut, press a key with optional Ctrl or Shift, then choose **Save**. For a controller shortcut, first release the button used to choose **Capture**. Hold the buttons you want together, release them all, check the preview and choose **Save**. Use **Cancel** to discard the preview or hold B for one second to stop an active controller recording.
 
-For example, try **LB + RB**, **LB + D-Pad Up**, **L3 + R3**, or **LT + D-Pad Down**. Both triggers can participate. A and B require a second button because they are also menu controls. A saved controller shortcut toggles the panel after the chord is released. Use **Disable** to turn off a keyboard shortcut while keeping it saved, or **Clear** to remove a controller shortcut.
+For example, try **LB + RB**, **LB + D-Pad Up**, **L3 + R3**, or **LT + D-Pad Down**. Both triggers can participate. A and B require a second button because they are also menu controls. A saved controller shortcut toggles the panel after the chord is released. With the experiment installed, use **Disable** to turn off a keyboard shortcut while keeping it saved, or **Clear** to remove a controller shortcut.
 
 Press **Ctrl + Shift + F11** in the focused game to reopen shortcut setup. With Experimental Gamepad Support enabled, hold **View + Menu** for two seconds for the same recovery. Recovery remains available when both normal shortcuts are disabled.
 
 ### Experimental Gamepad Support
 
-Gamepad support is off by default. Open the shortcut dialog from the panel's key button and select **Experimental Gamepad Support** to opt in. Clear it to stop polling and restore the game's normal input path. Your saved controller chord is kept.
+Gamepad support is excluded from normal operation. Install the optional **M1 Arc Controller Experiment** ZIP over the game root after installing the main 1.1.1 package. It contains only:
 
-For controller-only setup, close the game and add `"experimental_gamepad": true` inside the existing `"overlay"` object in `red4ext/plugins/m1arc/settings.json`. Keep any other fields already in that object. If this is a fresh installation with no settings file, this minimal document is enough:
-
-```json
-{
-  "schema": 1,
-  "overlay": { "experimental_gamepad": true },
-  "values": {},
-  "profiles": {}
-}
+```text
+red4ext/plugins/m1arc/controller-experiment.enable
 ```
 
-Start the game and hold **View + Menu** for two seconds if the shortcut dialog has not opened. Controller compatibility on physical hardware and real-world Steam Input remain pending external validation.
+M1 Arc reads this regular file once at plugin startup. Its contents are not used; the old experimental_gamepad JSON flag cannot enable controller support. Start the game and open the shortcut dialog (or hold View + Menu for two seconds). The controller section is visible only with the marker installed. To opt out, close Cyberpunk, remove the marker and restart. Saved controller bindings remain intact and keyboard access is restored. The normal ZIP never includes the marker.
+
+Physical controller compatibility and real-world Steam Input remain pending external validation.
 
 ### Controller navigation
 
