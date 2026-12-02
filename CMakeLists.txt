@@ -66,6 +66,7 @@ if(WIN32)
     add_library(m1arc SHARED
         src/plugin.cpp
         src/graphics.cpp
+        src/presentation_hooks.cpp
         src/input.cpp
         src/mouse_click.cpp
         src/breach_select.cpp

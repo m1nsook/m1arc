@@ -16,11 +16,12 @@
 #include "graphics_retry.hpp"
 
 namespace m1arc {
+std::recursive_mutex& PresentationMutex() noexcept;
 std::uintptr_t ResolveGameSymbol(std::uint32_t hash) noexcept;
 
 struct GameFrame {
     IDXGISwapChain4* swapchain = nullptr;
-    ID3D12CommandQueue* queue = nullptr;
+    std::int32_t deviceIndex = 0;
     HWND window = nullptr;
 };
 GameFrame DiscoverGameFrame(std::int32_t deviceIndex) noexcept;
@@ -34,6 +35,7 @@ public:
     void Present(const GameFrame& frame) noexcept;
     void PrepareFrame() noexcept;
     void Reset(bool shutdown = false) noexcept;
+    void ResetForChain(IDXGISwapChain* chain) noexcept;
 private:
     Renderer() = default;
     bool Initialize(const GameFrame& frame) noexcept;
@@ -47,6 +49,9 @@ private:
     std::recursive_mutex mutex_;
     Microsoft::WRL::ComPtr<IDXGISwapChain4> swapchain_;
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue_;
+    Microsoft::WRL::ComPtr<ID3D12Fence> fence_;
+    UINT64 lastSubmission_ = 0;
+    HRESULT submissionSignal_ = S_OK;
     Microsoft::WRL::ComPtr<ID3D12Device> device_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> descriptors_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> targets_;

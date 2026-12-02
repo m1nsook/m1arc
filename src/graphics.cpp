@@ -1,6 +1,8 @@
 #include "graphics.hpp"
 #include "fonts.hpp"
 #include "input.hpp"
+#include "presentation_hooks.hpp"
+#include "presentation_queue.hpp"
 #include "ui.hpp"
 #include "backends/dx12.h"
 #include "backends/win32.h"
@@ -22,7 +24,6 @@ constexpr std::array<std::uint32_t,4> kTickHashes{
 };
 constexpr std::size_t kSwapchains = 0xCEBF48;
 constexpr std::size_t kDeviceStride = 0xB0;
-constexpr std::size_t kDirectQueue = 0x14104D0;
 constexpr int kMaxDevice = 48;
 
 // The same REDengine device layout and resolver hashes as the verified
@@ -79,21 +80,25 @@ GameFrame DiscoverGameFrame(std::int32_t deviceIndex) noexcept
     const auto context = Read<std::uintptr_t>(reinterpret_cast<const void*>(address));
     if (!context) return frame;
 
-    auto* queue = Read<ID3D12CommandQueue*>(
-        reinterpret_cast<const void*>(context + kDirectQueue));
     auto* swapchain = Read<IDXGISwapChain4*>(
         reinterpret_cast<const void*>(context + kSwapchains +
                                      static_cast<std::size_t>(deviceIndex-1)*kDeviceStride));
-    if (!ValidComObject(queue) || !ValidComObject(swapchain))
+    if (!ValidComObject(swapchain))
         return frame;
 
     DXGI_SWAP_CHAIN_DESC desc{};
     if (FAILED(swapchain->GetDesc(&desc)) || !IsWindow(desc.OutputWindow))
         return frame;
-    frame.queue = queue;
+    frame.deviceIndex = deviceIndex;
     frame.swapchain = swapchain;
     frame.window = desc.OutputWindow;
     return frame;
+}
+
+std::recursive_mutex& PresentationMutex() noexcept
+{
+    static std::recursive_mutex mutex;
+    return mutex;
 }
 
 Renderer& Renderer::Get() noexcept
@@ -109,10 +114,31 @@ void Renderer::ReleaseDrawData(ImDrawData& draw) noexcept
     draw.Clear();
 }
 
+void Renderer::ResetForChain(IDXGISwapChain* chain) noexcept
+{
+    std::lock_guard lock(mutex_);
+    Microsoft::WRL::ComPtr<IUnknown> target, active;
+    if (swapchain_ && chain &&
+        SUCCEEDED(chain->QueryInterface(IID_PPV_ARGS(&target))) &&
+        SUCCEEDED(swapchain_.As(&active)) && target.Get() == active.Get())
+        Reset();
+}
+
 void Renderer::Reset(bool shutdown) noexcept
 {
-    InputRouter::Get().SetRendererReady(false);
     std::lock_guard lock(mutex_);
+    InputRouter::Get().SetRendererReady(false);
+    if (fence_ && lastSubmission_ && device_->GetDeviceRemovedReason() == S_OK) {
+        // A null event blocks in the D3D12 runtime until this submission is
+        // retired. Never release a backbuffer while the overlay is using it.
+        if (FAILED(submissionSignal_))
+            submissionSignal_ = queue_->Signal(fence_.Get(), lastSubmission_);
+        if (SUCCEEDED(submissionSignal_) && fence_->GetCompletedValue() < lastSubmission_)
+            fence_->SetEventOnCompletion(lastSubmission_, nullptr);
+    }
+    fence_.Reset();
+    lastSubmission_ = 0;
+    submissionSignal_ = S_OK;
     for (auto& draw : staging_) ReleaseDrawData(draw);
     if (dx12Ready_) {
         ImGui_ImplDX12_Shutdown();
@@ -147,6 +173,38 @@ bool Renderer::Initialize(const GameFrame& frame) noexcept
     if (!retry_.CanAttempt(now)) return false;
     DXGI_SWAP_CHAIN_DESC desc{};
     DXGI_FORMAT rtvFormat = DXGI_FORMAT_UNKNOWN;
+    QueueDetails queueDetails;
+    const char* method = "unavailable";
+    const auto report = [&](bool success, const char* stage, HRESULT hr) {
+        DXGI_ADAPTER_DESC adapterDesc{};
+        Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
+        Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
+        if (device_ && SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) &&
+            SUCCEEDED(factory->EnumAdapterByLuid(queueDetails.adapter, IID_PPV_ARGS(&adapter))))
+            adapter->GetDesc(&adapterDesc);
+        char adapterName[384]{};
+        WideCharToMultiByte(CP_UTF8,0,adapterDesc.Description,-1,adapterName,
+                            sizeof(adapterName),nullptr,nullptr);
+        char message[1024]{};
+        std::snprintf(message, sizeof(message),
+            "m1arc: %s stage=%s HRESULT=0x%08lX deviceRemoved=0x%08lX attempt=%llu "
+            "renderIndex=%d adapter=\"%s\" luid=%08lX:%08lX swapDevice=%p queueDevice=%p "
+            "queueMethod=%s queueType=%u queueNodeMask=0x%X swapchainFormat=%u rtvFormat=%u buffers=%u size=%ux%u%s",
+            success ? "ARC_GRAPHICS_READY" : "ARC_GRAPHICS_INIT_FAILED", stage,
+            static_cast<unsigned long>(hr),
+            static_cast<unsigned long>(device_ ? device_->GetDeviceRemovedReason() : S_OK),
+            static_cast<unsigned long long>(retry_.Attempts()), frame.deviceIndex, adapterName,
+            static_cast<unsigned long>(queueDetails.adapter.HighPart),
+            static_cast<unsigned long>(queueDetails.adapter.LowPart),
+            static_cast<void*>(queueDetails.swapDevice.Get()), static_cast<void*>(queueDetails.queueDevice.Get()),
+            method, static_cast<unsigned>(queueDetails.desc.Type), queueDetails.desc.NodeMask,
+            static_cast<unsigned>(desc.BufferDesc.Format), static_cast<unsigned>(rtvFormat),
+            desc.BufferCount, desc.BufferDesc.Width, desc.BufferDesc.Height,
+            success ? "" : "; retrying");
+        if (success) RenderBridge::Get().LogInfo(message);
+        else RenderBridge::Get().LogWarn(message);
+    };
+    retry_.BeginAttempt();
     const char* stage = "frame";
     HRESULT hr = E_INVALIDARG;
     const auto check = [&](const char* operation, HRESULT result) {
@@ -154,29 +212,37 @@ bool Renderer::Initialize(const GameFrame& frame) noexcept
         hr = result;
         return SUCCEEDED(result);
     };
-    if (!frame.queue || !frame.swapchain || !IsWindow(frame.window))
+    if (!frame.swapchain || !IsWindow(frame.window))
         goto fail;
     if (!check("swapchain.GetDesc", frame.swapchain->GetDesc(&desc)))
         goto fail;
-    if (desc.BufferCount == 0 || desc.BufferCount > 4) {
+    if (desc.BufferCount == 0 || desc.BufferCount > DXGI_MAX_SWAP_CHAIN_BUFFERS) {
         check("swapchain.BufferCount", E_INVALIDARG);
         goto fail;
     }
     swapchain_ = frame.swapchain;
-    queue_ = frame.queue;
     window_ = frame.window;
 
     if (!check("swapchain.GetDevice", swapchain_->GetDevice(IID_PPV_ARGS(&device_))))
         goto fail;
-    {
-        Microsoft::WRL::ComPtr<ID3D12Device> queueDevice;
-        if (!check("queue.GetDevice", queue_->GetDevice(IID_PPV_ARGS(&queueDevice))))
-            goto fail;
-        if (queueDevice.Get() != device_.Get()) {
-            check("queue.deviceMismatch", E_INVALIDARG);
-            goto fail;
-        }
+    queueDetails.adapter = device_->GetAdapterLuid();
+    if (PresentationQueueUnsupported(*swapchain_)) {
+        method = "dxgi.ResizeBuffers1";
+        check("queue.unsupportedPerBufferQueues", DXGI_ERROR_UNSUPPORTED);
+        goto fail;
     }
+    if (!check("queue.notAssociated", FindPresentationQueue(*swapchain_, queue_, method)) || !queue_) {
+        if (SUCCEEDED(hr)) check("queue.notAssociated", E_NOINTERFACE);
+        goto fail;
+    }
+    {
+        const char* operation = nullptr;
+        const auto result = ValidatePresentationQueue(*device_, *queue_, queueDetails, operation);
+        if (!check(operation, result)) goto fail;
+    }
+    if (!check("device.CreateFence", device_->CreateFence(0, D3D12_FENCE_FLAG_NONE,
+                                                         IID_PPV_ARGS(&fence_))))
+        goto fail;
     size_ = {static_cast<LONG>(desc.BufferDesc.Width),
              static_cast<LONG>(desc.BufferDesc.Height)};
     if (!size_.cx || !size_.cy) {
@@ -254,29 +320,15 @@ bool Renderer::Initialize(const GameFrame& frame) noexcept
         goto fail;
     }
     initialized_ = true;
+    report(true, retry_.Attempts() > 1 ? "recovered" : "initialized", S_OK);
     retry_.Reset();
-    {
-        char message[192]{};
-        std::snprintf(message, sizeof(message),
-            "m1arc: ImGui Win32/DX12 initialized from game renderer; format=%u buffers=%u",
-            static_cast<unsigned>(rtvFormat), static_cast<unsigned>(desc.BufferCount));
-        RenderBridge::Get().LogInfo(message);
-    }
     return true;
 
 fail:
     InputRouter::Get().SetRendererReady(false);
-    if (retry_.Failure(now, stage, static_cast<std::uint32_t>(hr))) {
-        char message[384]{};
-        const auto removed = device_ ? device_->GetDeviceRemovedReason() : S_OK;
-        std::snprintf(message, sizeof(message),
-            "m1arc: ARC_GRAPHICS_INIT_FAILED stage=%s HRESULT=0x%08lX deviceRemoved=0x%08lX swapchainFormat=%u rtvFormat=%u buffers=%u size=%ux%u; retrying",
-            stage, static_cast<unsigned long>(hr), static_cast<unsigned long>(removed),
-            static_cast<unsigned>(desc.BufferDesc.Format), static_cast<unsigned>(rtvFormat),
-            static_cast<unsigned>(desc.BufferCount), static_cast<unsigned>(desc.BufferDesc.Width),
-            static_cast<unsigned>(desc.BufferDesc.Height));
-        RenderBridge::Get().LogWarn(message);
-    }
+    if (retry_.Failure(now, stage, static_cast<std::uint32_t>(hr)))
+        report(false, stage, hr);
+    fence_.Reset();
     if (dx12Ready_) { ImGui_ImplDX12_Shutdown(); dx12Ready_ = false; }
     if (win32Ready_) { ImGui_ImplWin32_Shutdown(); win32Ready_ = false; }
     buffers_.clear();
@@ -292,7 +344,6 @@ fail:
 
 void Renderer::PrepareFrame() noexcept
 {
-    if (!initialized_) return;
     std::lock_guard lock(mutex_);
     if (!initialized_) return;
     ImGui_ImplWin32_NewFrame(size_);
@@ -318,14 +369,17 @@ void Renderer::PrepareFrame() noexcept
 
 void Renderer::Present(const GameFrame& frame) noexcept
 {
-    if (!frame.swapchain || !frame.queue || !IsWindow(frame.window)) return;
-    if (initialized_ && (swapchain_.Get()!=frame.swapchain ||
-                          queue_.Get()!=frame.queue || window_!=frame.window))
-        Reset();
-    if (!initialized_ && !Initialize(frame)) return;
-
     std::lock_guard lock(mutex_);
-    if (!initialized_) return;
+    if (!frame.swapchain || !IsWindow(frame.window)) return;
+    if (frame.window != window_ && frame.window != GetForegroundWindow()) return;
+    if (initialized_ && (swapchain_.Get() != frame.swapchain || window_ != frame.window))
+        Reset();
+    if (initialized_ && (FAILED(device_->GetDeviceRemovedReason()) || FAILED(submissionSignal_))) {
+        Reset();
+        return;
+    }
+    if (!initialized_ && !Initialize(frame)) return;
+    if (lastSubmission_ && fence_->GetCompletedValue() < lastSubmission_) return;
     ImGui_ImplDX12_NewFrame(queue_.Get());
     if (staging_[1].Valid) {
         std::swap(staging_[0],staging_[1]);
@@ -363,7 +417,8 @@ void Renderer::Present(const GameFrame& frame) noexcept
     if (FAILED(b.commands->Close())) return;
     ID3D12CommandList* cmds[]{b.commands.Get()};
     queue_->ExecuteCommandLists(1,cmds);
-    InputRouter::Get().SetRendererReady(true);
+    submissionSignal_ = queue_->Signal(fence_.Get(), ++lastSubmission_);
+    InputRouter::Get().SetRendererReady(SUCCEEDED(submissionSignal_));
 }
 
 RenderBridge& RenderBridge::Get() noexcept
@@ -422,6 +477,8 @@ bool RenderBridge::Install(RED4ext::v1::PluginHandle handle,
             Uninstall();
             return false;
         }
+    if (!InstallPresentationHooks(handle_, *sdk_))
+        LogWarn("m1arc: DXGI factory hooks partially unavailable; using only provable queue associations");
     LogInfo("m1arc: RED4ext render + game-thread ImGui hooks attached");
     return true;
 }
@@ -430,6 +487,7 @@ void RenderBridge::Uninstall() noexcept
     Renderer::Get().Reset(true);
     InputRouter::Get().Detach();
     if (sdk_ && sdk_->hooking && sdk_->hooking->Detach) {
+        UninstallPresentationHooks(handle_, *sdk_);
         for (std::size_t i=0;i<tickAddresses_.size();++i)
             if (tickAddresses_[i] && originalTicks_[i])
                 sdk_->hooking->Detach(handle_,tickAddresses_[i]);
@@ -455,8 +513,10 @@ void* RenderBridge::OnPresent(std::int32_t* index,std::uint8_t sync,UINT interva
 {
     auto& bridge=Get();
     if (index && bridge.originalPresent_) {
+        std::lock_guard presentation(PresentationMutex());
         const auto frame=DiscoverGameFrame(*index);
-        if (frame.window) {
+        if (frame.window && (frame.window == InputRouter::Get().Window() ||
+                             frame.window == GetForegroundWindow())) {
             if (!InputRouter::Get().Attach(frame.window)) {
                 const auto error = GetLastError();
                 if (!bridge.inputAttachFailed_.exchange(true)) {
@@ -484,7 +544,10 @@ void* RenderBridge::OnResize(std::uint32_t a,std::uint32_t b,
     auto& bridge=Get();
     // Just as in verified m1core: invalidate graphics but keep visible UI
     // intent and shortcut across Alt+Tab/fullscreen changes.
-    Renderer::Get().Reset();
+    std::lock_guard presentation(PresentationMutex());
+    const auto frame = e ? DiscoverGameFrame(*e) : GameFrame{};
+    if (frame.swapchain) Renderer::Get().ResetForChain(frame.swapchain);
+    else Renderer::Get().Reset();
     return bridge.originalResize_ ? bridge.originalResize_(a,b,c,d,e) : nullptr;
 }
 void* RenderBridge::OnShutdown(std::uint64_t a,std::uint64_t b,
