@@ -105,6 +105,9 @@ if(BUILD_TESTING)
     add_executable(m1arc_menu_shortcut_tests tests/menu_shortcut_tests.cpp)
     target_include_directories(m1arc_menu_shortcut_tests PRIVATE src)
     add_test(NAME menu_shortcut COMMAND m1arc_menu_shortcut_tests)
+    add_executable(m1arc_controller_shortcut_tests tests/controller_shortcut_tests.cpp)
+    target_include_directories(m1arc_controller_shortcut_tests PRIVATE src)
+    add_test(NAME controller_shortcut COMMAND m1arc_controller_shortcut_tests)
     if(WIN32)
         # Reuse the working m1core click tests with a replaceable backend.
         # This target never clicks the OS cursor while running in CI.
