@@ -60,8 +60,15 @@ inline ControllerButtons SavedControllerShortcut(const json& doc) {
     const auto buttons=value->get<ControllerButtons>();
     return ValidControllerShortcut(buttons) ? buttons : 0;
 }
+inline bool ControllerShortcutConfigured(const json& doc) {
+    const auto overlay=doc.find("overlay");
+    if (overlay==doc.end() || !overlay->is_object()) return false;
+    const auto value=overlay->find("controller_shortcut");
+    return SavedControllerShortcut(doc) ||
+        (value!=overlay->end() && value->is_number_integer() && *value==0 && !Completed(doc).empty());
+}
 inline bool HasConfiguredInput(const json& doc) {
-    return SavedShortcut(doc) || SavedControllerShortcut(doc) || !KeyboardShortcutEnabled(doc);
+    return SavedShortcut(doc) || ControllerShortcutConfigured(doc) || !KeyboardShortcutEnabled(doc);
 }
 inline void Complete(json& doc,std::string from) {
     if (!doc["upgrade"].is_object()) doc["upgrade"]=json::object();

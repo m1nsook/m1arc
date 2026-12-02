@@ -71,7 +71,7 @@ public:
     bool Active() const noexcept { return active_; }
     ControllerButtons Candidate() const noexcept { return candidate_; }
 
-    void Sample(unsigned slot, ControllerButtons buttons) noexcept
+    void Sample(unsigned slot, ControllerButtons buttons, std::uint64_t now) noexcept
     {
         if (!active_) return;
         const unsigned bit = 1u << slot;
@@ -79,13 +79,21 @@ public:
         if (!(ready_ & bit)) return;
         if (source_ == kNoSlot && buttons) source_ = slot;
         if (source_ != slot) return;
+        constexpr ControllerButtons cancelButton = 0x2000; // B
+        if (buttons == cancelButton && peak_ == cancelButton && now - started_ >= 1000) {
+            Reset();
+            return;
+        }
         if ((buttons & kControllerRecovery) == kControllerRecovery) {
             ready_ &= ~bit;
             source_ = kNoSlot;
             peak_ = 0;
             return;
         }
-        if (buttons && (buttons & peak_) != buttons) peak_ = buttons;
+        if (buttons && (buttons & peak_) != buttons) {
+            peak_ = buttons;
+            started_ = now;
+        }
         if (!buttons && peak_) {
             candidate_ = peak_;
             active_ = false;
@@ -102,6 +110,7 @@ private:
     static constexpr unsigned kNoSlot = 4;
     unsigned ready_ = 0, source_ = kNoSlot;
     ControllerButtons peak_ = 0, candidate_ = 0;
+    std::uint64_t started_ = 0;
     bool active_ = false;
 };
 

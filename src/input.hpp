@@ -27,7 +27,7 @@ public:
     void UpdateGamepads() noexcept; // called on the ImGui frame thread
     bool OwnsGamepad(unsigned slot) const noexcept;
     bool HasConfiguredInput() const noexcept {
-        return HasKey() || ControllerBinding() || !KeyboardEnabled();
+        return HasKey() || controllerConfigured_.load() || !KeyboardEnabled();
     }
     bool KeyboardEnabled() const noexcept { return keyboardEnabled_.load(); }
     bool SetKeyboardEnabled(bool enabled) noexcept;
@@ -107,6 +107,7 @@ private:
     std::atomic_uint controllerSlots_{0};
     std::atomic<ControllerButtons> controllerBinding_{0};
     std::atomic_bool keyboardEnabled_{true};
+    std::atomic_bool controllerConfigured_{false};
     unsigned navigationSlot_ = XUSER_MAX_COUNT;
     MenuCapture menuCapture_;
     MenuPress menuPress_;

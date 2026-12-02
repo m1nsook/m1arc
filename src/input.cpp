@@ -55,6 +55,7 @@ void InputRouter::ReadKeyFromSettings() noexcept
         shortcut_.store(upgrade::SavedShortcut(doc));
         keyboardEnabled_.store(upgrade::KeyboardShortcutEnabled(doc));
         controllerBinding_.store(upgrade::SavedControllerShortcut(doc));
+        controllerConfigured_.store(upgrade::ControllerShortcutConfigured(doc));
     } catch (...) {}
 }
 
@@ -222,13 +223,16 @@ void InputRouter::UpdateGamepads() noexcept
         if (ControllerTrigger((slot.buttons & kControllerRT) != 0, pad.bRightTrigger)) buttons |= kControllerRT;
         const auto press = slot.press.Sample(buttons, ControllerBinding(),
             IsRecording() || IsModRecording(), now);
-        controllerCapture_.Sample(i, buttons);
+        controllerCapture_.Sample(i, buttons, now);
+        if (capturing && !controllerCapture_.Active())
+            for (auto& padSlot : controllers_) padSlot.press.Reset();
         toggle |= press.toggle;
         recover |= press.recover;
         suppressed[i] = press.suppressNavigation;
-        if (buttons != slot.buttons || std::abs(static_cast<int>(pad.sThumbLX)) > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE ||
-            std::abs(static_cast<int>(pad.sThumbLY)) > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE)
-            if (active == XUSER_MAX_COUNT || i == navigationSlot_) active = i;
+        const bool moved = std::abs(static_cast<int>(pad.sThumbLX)) > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE ||
+                           std::abs(static_cast<int>(pad.sThumbLY)) > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE;
+        if ((buttons != slot.buttons || moved) && (active == XUSER_MAX_COUNT || i == navigationSlot_))
+            active = i;
         slot.buttons = buttons;
     }
     controllerSlots_.store(available);
