@@ -192,8 +192,7 @@ void InputRouter::ResetControllersLocked() noexcept
 
 bool InputRouter::OwnsGamepad(unsigned slot) const noexcept
 {
-    return slot < XUSER_MAX_COUNT && WantsCursor() &&
-        (controllerSlots_.load() & (1u << slot)) != 0;
+    return ControllerOwned(slot, controllerSlots_.load(), WantsCursor());
 }
 
 void InputRouter::UpdateGamepads() noexcept
@@ -571,7 +570,7 @@ void InputRouter::KeyEdge(unsigned code, bool down) noexcept
     }
     // Dispatch mod shortcuts only on the physical key-down edge, while
     // gameplay owns focus. Leave all OS/game input passing through as before.
-    if (down && baseReady_.load() && HasKey() && !open_.load() &&
+    if (down && baseReady_.load() && HasConfiguredInput() && !open_.load() &&
         window_.load() == GetForegroundWindow() &&
         !(GetKeyState(VK_MENU) & 0x8000) &&
         !(GetKeyState(VK_CONTROL) & 0x8000) &&

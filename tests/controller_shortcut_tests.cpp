@@ -11,6 +11,11 @@ int main()
     REQUIRE(!ValidControllerShortcut(kControllerRecovery));
     REQUIRE(!ValidControllerShortcut(kControllerConfirm));
     REQUIRE(!ValidControllerShortcut(0x0400));
+    REQUIRE(ControllerOwned(3, 1u << 3, true));
+    REQUIRE(!ControllerOwned(0, 1u << 3, true));
+    REQUIRE(!ControllerOwned(4, ~0u, true));
+    REQUIRE(!ControllerOwned(3, 0, true)); // disconnect
+    REQUIRE(!ControllerOwned(3, 1u << 3, false)); // closed, unfocused or renderer down
     REQUIRE(!ControllerTrigger(false, 159));
     REQUIRE(ControllerTrigger(false, 160));
     REQUIRE(ControllerTrigger(true, 159));

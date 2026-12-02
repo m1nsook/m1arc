@@ -12,6 +12,8 @@
 
 namespace m1arc {
 
+static_assert(kControllerSlots == XUSER_MAX_COUNT);
+
 // The Win32 / RAWINPUT path follows the input order in the working m1core
 // core/src/window/window.cpp + core/src/VKBindings.cpp. It does not call
 // into CET and does not intercept its hotkey or its ImGui context.

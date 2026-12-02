@@ -330,7 +330,7 @@ void DrawHeader(const Palette& p, const std::vector<ModView>& mods, bool& refres
     const std::string shortcutLabel = input.HasKey() && input.KeyboardEnabled() ? input.KeyLabel() :
         !controllerLabel.empty() ? controllerLabel : Tr("ui.hotkey.unbound","Not assigned");
     const std::string keyText =
-        (fonts::HasIcons() ? ARC_ICON_KEY "  |  " : "") + shortcutLabel + "##arc-bind";
+        (fonts::HasIcons() ? ARC_ICON_KEY "  |  " : "") + shortcutLabel + "###arc-bind";
     const std::string closeLabel = (fonts::HasIcons() ? std::string(ARC_ICON_CLOSE) + " " : "") +
         Tr("ui.close", "CLOSE") + "##arc";
     const float themeWidth = 38.f;
@@ -357,7 +357,7 @@ void DrawHeader(const Palette& p, const std::vector<ModView>& mods, bool& refres
     const float actionsWidth = themeWidth + 10.f + shortcutWidth + 10.f + refreshWidth+10.f+searchWidth;
     const std::string modeLabel=std::string(fonts::HasIcons() ?
         (LogsMode() ? ARC_ICON_SLIDERS : ARC_ICON_LOGS) :
-        (LogsMode() ? Tr("ui.logs_settings","Settings").c_str() : Tr("ui.logs_title","Logs").c_str()))+"##arc-mode";
+        (LogsMode() ? Tr("ui.logs_settings","Settings").c_str() : Tr("ui.logs_title","Logs").c_str()))+"###arc-mode";
     const float modeWidth=fonts::HasIcons() ? 38.f : std::max(62.f,ImGui::CalcTextSize(modeLabel.c_str()).x+20.f);
     const float rightWidth = modeWidth + 10.f + statusWidth + 16.f + closeWidth;
     const bool secondRow = brandWidth + actionsWidth + rightWidth + 46.f > width;
@@ -402,7 +402,7 @@ void DrawHeader(const Palette& p, const std::vector<ModView>& mods, bool& refres
     const float buttonsY = secondRow ? 56.f : 10.f;
     const float themeX = secondRow ? 16.f : brandEnd+24.f;
     const std::string themeLabel = std::string(fonts::HasIcons() ?
-        (Theme().dark ? ARC_ICON_SUN : ARC_ICON_MOON) : (Theme().dark ? "L" : "D")) + "##arc-theme";
+        (Theme().dark ? ARC_ICON_SUN : ARC_ICON_MOON) : (Theme().dark ? "L" : "D")) + "###arc-theme";
     if (action(themeLabel.c_str(),themeX,buttonsY,themeWidth))
         ToggleTheme();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
@@ -806,7 +806,7 @@ void DrawChoice(const ModView& mod,const SettingView& setting,const Palette& p,f
     // The center is a functional next-choice button, not a fake display.
     const std::string display = Translations().Choice(mod.id, setting.id, value);
     const std::string clipped=FitLabel(display,std::max(15.f,width-92.f));
-    if (ImGui::Button((clipped+"##current").c_str(),
+    if (ImGui::Button((clipped+"###current").c_str(),
                       ImVec2(std::max(16.f,width-64.f),32.f)))
         (void)SetFromUI(mod,setting,setting.choices[(index+1)%count]);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
@@ -920,7 +920,7 @@ void DrawSetting(const ModView& mod,const SettingView& setting,
             : key == 0 ? Tr("ui.hotkey.unbound", "Not assigned")
                        : InputRouter::DescribeKey(key);
         const float keyWidth = std::max(65.f, controls - 78.f);
-        if (ImGui::Button((FitLabel(display,keyWidth-18.f)+"##mod-key").c_str(),
+        if (ImGui::Button((FitLabel(display,keyWidth-18.f)+"###mod-key").c_str(),
                           ImVec2(keyWidth,32.f)) && !capturing)
             if (!input.BeginModRebind(mod.id, setting.id))
                 ShowToast(Tr("toast.capture_failed","Could not start shortcut capture"),3.2f,ToastKind::Warning);
@@ -930,7 +930,7 @@ void DrawSetting(const ModView& mod,const SettingView& setting,
         ImGui::SameLine(0.f,8.f);
         const std::string auxiliary = capturing
             ? Tr("ui.cancel", "Cancel") : Tr("ui.hotkey.clear", "Clear");
-        if (ImGui::Button((auxiliary+"##mod-key-clear").c_str(),
+        if (ImGui::Button((auxiliary+"###mod-key-clear").c_str(),
                           ImVec2(std::max(40.f,controls-keyWidth-8.f),32.f))) {
             if (capturing) input.CancelModRebind();
             else (void)SetFromUI(mod,setting,0);
@@ -1255,7 +1255,7 @@ bool DrawModTabs(const Palette& p,const ModView& mod,std::string& tab) {
     if (mod.tabs.empty()) return false;
     bool changed=false;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,ImVec2(0,0));
-    ImGui::BeginChild("##mod-tabs",ImVec2(0,48.f),ImGuiChildFlags_None,
+    ImGui::BeginChild("##mod-tabs",ImVec2(0,48.f),ImGuiChildFlags_NavFlattened,
         ImGuiWindowFlags_HorizontalScrollbar|ImGuiWindowFlags_NoScrollWithMouse);
     for (std::size_t i=0;i<mod.tabs.size();++i) {
         const auto& item=mod.tabs[i];
@@ -1278,7 +1278,7 @@ bool DrawModTabs(const Palette& p,const ModView& mod,std::string& tab) {
 }
 void DrawDetail(const Palette& p, const std::vector<ModView>& mods,
                 float width, float height) {
-    ImGui::BeginChild("##arc-detail",ImVec2(width,height),ImGuiChildFlags_None,
+    ImGui::BeginChild("##arc-detail",ImVec2(width,height),ImGuiChildFlags_NavFlattened,
                       ImGuiWindowFlags_NoScrollbar);
     auto& current = SelectedMod();
     const auto it = std::find_if(mods.begin(),mods.end(),
@@ -1290,7 +1290,7 @@ void DrawDetail(const Palette& p, const std::vector<ModView>& mods,
     ImGui::SetCursorPos(ImVec2(pad,16.f));
     ImGui::BeginChild("##settings-scroll",
                       ImVec2(interior,std::max(20.f,height-footerHeight-32.f)),
-                      ImGuiChildFlags_None,0); // native scrollbar appears when content overflows
+                      ImGuiChildFlags_NavFlattened,0); // native scrollbar appears when content overflows
     // Keep 10px of top breathing room without indenting only the first
     // setting: ImGui advances subsequent rows back to the child's x=0.
     ImGui::SetCursorPosY(10.f);
@@ -2075,7 +2075,7 @@ void DrawQuickSearch(const Palette& p,const std::vector<ModView>& mods,const std
         selected=std::clamp(selected,0,std::max(0,static_cast<int>(entries.size())-1));
         int activate=(!entries.empty() && ImGui::IsKeyPressed(ImGuiKey_Enter,false))?selected:-1;
         ImGui::Separator();
-        ImGui::BeginChild("##quick-results",ImVec2(0,std::max(45.f,ImGui::GetContentRegionAvail().y-72.f)),ImGuiChildFlags_None);
+        ImGui::BeginChild("##quick-results",ImVec2(0,std::max(45.f,ImGui::GetContentRegionAvail().y-72.f)),ImGuiChildFlags_NavFlattened);
         if(entries.empty()) ImGui::TextDisabled("%s",Tr("ui.search_empty","No results found").c_str());
         for(int i=0;i<static_cast<int>(entries.size());++i) {
             const auto& item=entries[i];

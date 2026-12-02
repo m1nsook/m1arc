@@ -16,6 +16,12 @@ constexpr ControllerButtons kControllerConfirm = 0x1000; // A
 constexpr ControllerButtons kControllerCancel = 0x2000; // B
 constexpr ControllerButtons kControllerRecovery = 0x0010 | 0x0020; // Menu + View
 constexpr std::uint64_t kControllerRecoveryMs = 2000;
+constexpr unsigned kControllerSlots = 4;
+
+constexpr bool ControllerOwned(unsigned slot, unsigned connected, bool panelAcceptsInput) noexcept
+{
+    return panelAcceptsInput && slot < kControllerSlots && (connected & (1u << slot)) != 0;
+}
 
 constexpr bool ValidControllerShortcut(ControllerButtons buttons) noexcept
 {
@@ -110,7 +116,7 @@ public:
     }
 
 private:
-    static constexpr unsigned kNoSlot = 4;
+    static constexpr unsigned kNoSlot = kControllerSlots;
     unsigned ready_ = 0, source_ = kNoSlot;
     ControllerButtons peak_ = 0, candidate_ = 0;
     std::uint64_t started_ = 0;

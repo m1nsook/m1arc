@@ -91,6 +91,9 @@ GameFrame DiscoverGameFrame(std::int32_t deviceIndex) noexcept
     DXGI_SWAP_CHAIN_DESC desc{};
     if (FAILED(swapchain->GetDesc(&desc)) || !IsWindow(desc.OutputWindow))
         return frame;
+    DWORD owner = 0;
+    GetWindowThreadProcessId(desc.OutputWindow, &owner);
+    if (owner != GetCurrentProcessId()) return frame;
     frame.deviceIndex = deviceIndex;
     frame.swapchain = swapchain;
     frame.window = desc.OutputWindow;
@@ -150,6 +153,8 @@ void Renderer::Reset(bool shutdown) noexcept
     }
     fence_.Reset();
     lastSubmission_ = 0;
+    imguiSubmissions_.fill(0);
+    imguiFrame_ = 0;
     submissionSignal_ = S_OK;
     for (auto& draw : staging_) ReleaseDrawData(draw);
     if (dx12Ready_) {
@@ -394,7 +399,6 @@ void Renderer::Present(const GameFrame& frame) noexcept
         return;
     }
     if (!initialized_ && !Initialize(frame)) return;
-    if (lastSubmission_ && fence_->GetCompletedValue() < lastSubmission_) return;
     ImGui_ImplDX12_NewFrame(queue_.Get());
     if (staging_[1].Valid) {
         std::swap(staging_[0],staging_[1]);
@@ -413,6 +417,8 @@ void Renderer::Present(const GameFrame& frame) noexcept
     const auto index = swapchain_->GetCurrentBackBufferIndex();
     if (index >= buffers_.size()) return;
     auto& b = buffers_[index];
+    auto& imguiSubmission = imguiSubmissions_[imguiFrame_ % buffers_.size()];
+    if (fence_->GetCompletedValue() < std::max(b.submission, imguiSubmission)) return;
     if (FAILED(b.allocator->Reset()) ||
         FAILED(b.commands->Reset(b.allocator.Get(),nullptr))) return;
 
@@ -426,13 +432,17 @@ void Renderer::Present(const GameFrame& frame) noexcept
     ID3D12DescriptorHeap* heaps[] = {descriptors_.Get()};
     b.commands->SetDescriptorHeaps(1,heaps);
     b.commands->OMSetRenderTargets(1,&b.target,FALSE,nullptr);
+    // The backend rotates its own upload buffers independently of DXGI's
+    // backbuffer index. Both resources need to be retired before reuse.
     ImGui_ImplDX12_RenderDrawData(&draw,b.commands.Get());
+    ++imguiFrame_;
     std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);
     b.commands->ResourceBarrier(1,&barrier);
     if (FAILED(b.commands->Close())) return;
     ID3D12CommandList* cmds[]{b.commands.Get()};
     queue_->ExecuteCommandLists(1,cmds);
     submissionSignal_ = queue_->Signal(fence_.Get(), ++lastSubmission_);
+    b.submission = imguiSubmission = lastSubmission_;
     InputRouter::Get().SetRendererReady(SUCCEEDED(submissionSignal_));
 }
 
