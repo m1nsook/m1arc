@@ -96,7 +96,8 @@ static bool ImGui_ImplDX12_FontUploadRetired(ImGui_ImplDX12_FontUpload& upload)
 
 static bool ImGui_ImplDX12_CollectFontUploads(ID3D12Device* device)
 {
-    bool pending = false;
+    unsigned pending = 0;
+    bool unsignaled = false;
     auto* entry = &g_DeferredFontUploads;
     while (*entry) {
         auto& upload = **entry;
@@ -104,11 +105,16 @@ static bool ImGui_ImplDX12_CollectFontUploads(ID3D12Device* device)
             auto retired = std::move(*entry);
             *entry = std::move(retired->next);
         } else {
-            pending |= upload.device.Get() == device;
+            if (upload.device.Get() == device) {
+                ++pending;
+                unsignaled |= FAILED(upload.signal);
+            }
             entry = &upload.next;
         }
     }
-    return pending;
+    // A replacement may start while an earlier, successfully fenced
+    // upload completes. Keep a bound for repeated resets on a stuck queue.
+    return unsignaled || pending >= 4;
 }
 
 // DirectX data

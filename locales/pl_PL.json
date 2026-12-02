@@ -2,7 +2,7 @@
   "name": "Polski",
   "strings": {
     "pad.experimental": "Eksperymentalna obsługa kontrolera",
-    "pad.experimental_help": "Opcjonalna obsługa XInput. Testy na fizycznych kontrolerach są w toku.",
+    "pad.experimental_help": "Opcjonalna obsługa XInput. Zgodność z fizycznymi kontrolerami wymaga jeszcze weryfikacji.",
     "pad.needs_modifier": "Dodaj drugi przycisk, aby użyć A lub B w skrócie.",
     "pad.keyboard": "Skrót klawiaturowy",
     "pad.controller": "Skrót kontrolera",
