@@ -50,7 +50,11 @@ target_link_libraries(m1arc_imgui PUBLIC
 add_library(m1arc_state STATIC src/state.cpp)
 target_include_directories(m1arc_state PUBLIC src)
 target_link_libraries(m1arc_state PUBLIC nlohmann_json::nlohmann_json)
-target_compile_definitions(m1arc_state PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX M1ARC_BUILD_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(m1arc_state PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX
+    M1ARC_BUILD_VERSION="${PROJECT_VERSION}"
+    M1ARC_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+    M1ARC_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+    M1ARC_VERSION_PATCH=${PROJECT_VERSION_PATCH})
 
 add_library(m1arc_registry STATIC src/registry.cpp src/mod_manifest.cpp)
 target_include_directories(m1arc_registry PUBLIC src)

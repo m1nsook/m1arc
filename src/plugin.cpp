@@ -426,7 +426,7 @@ RED4EXT_C_EXPORT void RED4EXT_CALL Query(RED4ext::v1::PluginInfo* info)
 {
     info->name=L"m1arc";
     info->author=L"MISO";
-    info->version=RED4EXT_V1_SEMVER(1,1,1);
+    info->version=RED4EXT_V1_SEMVER(M1ARC_VERSION_MAJOR, M1ARC_VERSION_MINOR, M1ARC_VERSION_PATCH);
     info->runtime=RED4EXT_V1_RUNTIME_VERSION_LATEST;
     info->sdk=RED4EXT_V1_SDK_VERSION_CURRENT;
 }
