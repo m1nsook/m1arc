@@ -60,6 +60,12 @@ With Experimental Gamepad Support enabled, the panel can neutralize XInput state
 
 Existing 1.1.0 keyboard shortcuts, mod manifests, settings, profiles, theme, language and logs are carried forward. The 1.0.0 legacy shortcut migration remains available. Keep your existing `settings.json`.
 
+## Notifications and community support (1.1.1)
+
+Identical visible or queued notifications with the same message and severity are grouped into one toast. A repeat counter appears in the status heading (for example, `SUCCESS (x3)`). The original animation and display duration are not restarted. After the toast expires, a new occurrence starts a fresh counter.
+
+The one-time welcome or update dialog includes optional links to Nexus Mods and the [official Discord support server](https://discord.gg/mAYhepremH). Select Continue to dismiss the dialog without opening a link. Join Discord to report issues, share feedback or volunteer to test experimental features.
+
 ## Graphics troubleshooting
 
 If the panel cannot open, include `red4ext/logs/m1arc.log`, the game and RED4ext versions, your launcher, GPU configuration and any recent display mode change when reporting the issue. `ARC_GRAPHICS_INIT_FAILED` identifies where initialization stopped. Common stages include:
