@@ -26,6 +26,8 @@ IMGUI_IMPL_API bool     ImGui_ImplWin32_Init(void* hwnd);
 IMGUI_IMPL_API bool     ImGui_ImplWin32_InitForOpenGL(void* hwnd);
 IMGUI_IMPL_API void     ImGui_ImplWin32_Shutdown();
 IMGUI_IMPL_API void     ImGui_ImplWin32_NewFrame(SIZE aOutSize);
+struct _XINPUT_GAMEPAD;
+IMGUI_IMPL_API void     ImGui_ImplWin32_UpdateGamepad(const _XINPUT_GAMEPAD* sample, bool available);
 
 // Win32 message handler your application need to call.
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);

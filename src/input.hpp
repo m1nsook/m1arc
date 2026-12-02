@@ -2,6 +2,8 @@
 
 #include <Windows.h>
 #include "menu_shortcut.hpp"
+#include "controller_shortcut.hpp"
+#include "gamepad_win32.hpp"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -22,6 +24,20 @@ public:
     void SetRendererReady(bool ready) noexcept;
     void FlushWheel() noexcept; // called on the ImGui frame thread
     void Toggle() noexcept;
+    void UpdateGamepads() noexcept; // called on the ImGui frame thread
+    bool OwnsGamepad(unsigned slot) const noexcept;
+    bool HasConfiguredInput() const noexcept {
+        return HasKey() || ControllerBinding() || !KeyboardEnabled();
+    }
+    bool KeyboardEnabled() const noexcept { return keyboardEnabled_.load(); }
+    bool SetKeyboardEnabled(bool enabled) noexcept;
+    ControllerButtons ControllerBinding() const noexcept { return controllerBinding_.load(); }
+    static std::string DescribeController(ControllerButtons buttons);
+    void StartControllerCapture() noexcept;
+    void StopControllerCapture() noexcept;
+    bool IsControllerCapturing() const noexcept;
+    ControllerButtons ControllerCandidate() const noexcept;
+    bool SaveControllerCandidate(bool clear = false) noexcept;
     void BeginRebind() noexcept;
     void CancelRebind() noexcept;
     void StartCapture() noexcept;
@@ -34,7 +50,7 @@ public:
     void SetTextEntryActive(bool active) noexcept { textEntryActive_.store(active); }
     void SetSearchShortcut(int packed) noexcept { searchShortcut_.store(packed); }
     int SearchShortcut() const noexcept { return searchShortcut_.load(); }
-    bool IsMenuShortcut(int packed) const noexcept { return packed!=0 && packed==shortcut_.load(); }
+    bool IsMenuShortcut(int packed) const noexcept { return KeyboardEnabled() && packed!=0 && packed==shortcut_.load(); }
     bool ConsumeSearchRequest() noexcept { return searchRequested_.exchange(false); }
     bool IsOpen() const noexcept { return open_.load(); }
     bool IsRecording() const noexcept { return recording_.load(); }
@@ -80,6 +96,18 @@ private:
     std::atomic_bool baseReady_{false};
     std::atomic_bool cursorOwned_{false};
     std::atomic<int> shortcut_{0};
+    struct ControllerSlot {
+        ControllerPress press;
+        ControllerButtons buttons = 0;
+    };
+    void ResetControllersLocked() noexcept;
+    std::array<ControllerSlot, XUSER_MAX_COUNT> controllers_{};
+    GamepadPoller gamepads_;
+    ControllerCapture controllerCapture_;
+    std::atomic_uint controllerSlots_{0};
+    std::atomic<ControllerButtons> controllerBinding_{0};
+    std::atomic_bool keyboardEnabled_{true};
+    unsigned navigationSlot_ = XUSER_MAX_COUNT;
     MenuCapture menuCapture_;
     MenuPress menuPress_;
     bool closeAfterBinding_ = false;

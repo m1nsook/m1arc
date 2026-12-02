@@ -1,6 +1,7 @@
 #include "graphics.hpp"
 #include "fonts.hpp"
 #include "input.hpp"
+#include "gamepad_win32.hpp"
 #include "presentation_hooks.hpp"
 #include "presentation_queue.hpp"
 #include "ui.hpp"
@@ -299,7 +300,7 @@ bool Renderer::Initialize(const GameFrame& frame) noexcept
         fonts::Load();
     }
     ImGui::GetStyle() = style_;
-    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
 
     if (!ImGui_ImplWin32_Init(window_)) {
         check("ImGui.Win32.Init", E_FAIL);
@@ -348,6 +349,7 @@ void Renderer::PrepareFrame() noexcept
     if (!initialized_) return;
     ImGui_ImplWin32_NewFrame(size_);
     InputRouter::Get().FlushWheel();
+    InputRouter::Get().UpdateGamepads();
     ImGui::NewFrame();
 
     DrawArcUI();
@@ -479,6 +481,8 @@ bool RenderBridge::Install(RED4ext::v1::PluginHandle handle,
         }
     if (!InstallPresentationHooks(handle_, *sdk_))
         LogWarn("m1arc: DXGI factory hooks partially unavailable; using only provable queue associations");
+    if (!InstallGamepadIsolation())
+        LogWarn("m1arc: ARC_GAMEPAD_ISOLATION_UNAVAILABLE game XInputGetState import not intercepted");
     LogInfo("m1arc: RED4ext render + game-thread ImGui hooks attached");
     return true;
 }
@@ -486,6 +490,7 @@ void RenderBridge::Uninstall() noexcept
 {
     Renderer::Get().Reset(true);
     InputRouter::Get().Detach();
+    UninstallGamepadIsolation();
     if (sdk_ && sdk_->hooking && sdk_->hooking->Detach) {
         UninstallPresentationHooks(handle_, *sdk_);
         for (std::size_t i=0;i<tickAddresses_.size();++i)

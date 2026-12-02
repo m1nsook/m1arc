@@ -43,7 +43,7 @@ target_include_directories(m1arc_imgui PUBLIC
     "${imgui_SOURCE_DIR}" "${imgui_SOURCE_DIR}/backends"
     "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_definitions(m1arc_imgui PRIVATE
-    WIN32_LEAN_AND_MEAN NOMINMAX IMGUI_IMPL_WIN32_DISABLE_GAMEPAD)
+    WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(m1arc_imgui PUBLIC
     d3d12 dxgi d3dcompiler dwmapi imm32 user32)
 
@@ -68,6 +68,7 @@ if(WIN32)
         src/graphics.cpp
         src/presentation_hooks.cpp
         src/input.cpp
+        src/gamepad_win32.cpp
         src/mouse_click.cpp
         src/breach_select.cpp
         src/ui.cpp

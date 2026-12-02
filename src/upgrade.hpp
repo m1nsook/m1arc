@@ -1,6 +1,7 @@
 #pragma once
 #include "state.hpp"
 #include "menu_shortcut.hpp"
+#include "controller_shortcut.hpp"
 #include <array>
 #include <charconv>
 #include <string>
@@ -44,6 +45,24 @@ inline int SavedShortcut(const json& doc) {
         return ValidMenuShortcut(key,mods) ? PackMenuShortcut(key,mods) : 0;
     } catch (...) { return 0; }
 }
+inline bool KeyboardShortcutEnabled(const json& doc) {
+    const auto overlay=doc.find("overlay");
+    if (overlay==doc.end() || !overlay->is_object()) return true;
+    const auto enabled=overlay->find("keyboard_shortcut_enabled");
+    return enabled==overlay->end() || !enabled->is_boolean() || enabled->get<bool>();
+}
+inline ControllerButtons SavedControllerShortcut(const json& doc) {
+    const auto overlay=doc.find("overlay");
+    if (overlay==doc.end() || !overlay->is_object()) return 0;
+    const auto value=overlay->find("controller_shortcut");
+    if (value==overlay->end() || !value->is_number_integer() ||
+        *value<0 || *value>kControllerAllowed) return 0;
+    const auto buttons=value->get<ControllerButtons>();
+    return ValidControllerShortcut(buttons) ? buttons : 0;
+}
+inline bool HasConfiguredInput(const json& doc) {
+    return SavedShortcut(doc) || SavedControllerShortcut(doc) || !KeyboardShortcutEnabled(doc);
+}
 inline void Complete(json& doc,std::string from) {
     if (!doc["upgrade"].is_object()) doc["upgrade"]=json::object();
     auto& state=doc["upgrade"];
@@ -58,8 +77,19 @@ inline void SaveShortcut(json& doc,int candidate) {
     if (!doc["overlay"].is_object()) doc["overlay"]=json::object();
     doc["overlay"]["hotkey"]=MenuKey(candidate);
     doc["overlay"]["hotkey_modifiers"]=MenuMods(candidate);
+    if (!KeyboardShortcutEnabled(doc)) doc["overlay"]["keyboard_shortcut_enabled"]=true;
     if (previous.empty() || Version(previous)<Version(Current))
         Complete(doc,legacy ? std::string(Legacy) : previous);
+}
+inline void SaveControllerShortcut(json& doc, ControllerButtons binding) {
+    const auto previous=Completed(doc);
+    const bool legacy=LegacyShortcut(doc);
+    if (!doc["overlay"].is_object()) doc["overlay"]=json::object();
+    doc["overlay"]["controller_shortcut"]=binding;
+    if (binding && (previous.empty() || Version(previous)<Version(Current))) {
+        if (legacy) doc["overlay"]["keyboard_shortcut_enabled"]=false;
+        Complete(doc,legacy ? std::string(Legacy) : previous);
+    }
 }
 inline bool Prepare(StateStore& store) {
     if (!store.Ready()) return false;
@@ -67,17 +97,17 @@ inline bool Prepare(StateStore& store) {
     const auto previous=Completed(doc);
     // Legacy users complete atomically with their confirmed shortcut.
     // Future releases can show a new welcome without forcing another rebind.
-    if (previous.empty() || Version(previous)>=Version(Current) || !SavedShortcut(doc)) return true;
+    if (previous.empty() || Version(previous)>=Version(Current) || !HasConfiguredInput(doc)) return true;
     return store.Update([](json& data) {
         const auto from=Completed(data);
-        if (!from.empty() && Version(from)<Version(Current) && SavedShortcut(data))
+        if (!from.empty() && Version(from)<Version(Current) && HasConfiguredInput(data))
             Complete(data,from);
     });
 }
 inline bool WelcomePending(const json& doc) {
     return Field(doc,"welcome_version")==Current &&
            Field(doc,"acknowledged_version")!=Current &&
-           Completed(doc)==Current && SavedShortcut(doc)!=0;
+           Completed(doc)==Current && HasConfiguredInput(doc);
 }
 inline bool Acknowledge(StateStore& store) {
     return store.Update([](json& data) {
