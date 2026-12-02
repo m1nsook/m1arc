@@ -47,6 +47,26 @@ Check the RED4ext logs under `red4ext/logs/` and REDscript logs under `r6/logs/`
 
 In [issue #30](https://github.com/m1nsook/m1arc/issues/30), an Epic Games user reported that running the launcher as administrator worked around an ImGui initialization failure. This does not establish the underlying cause or make administrator privileges a normal requirement. Do not routinely elevate the launcher or weaken directory permissions. In 1.1.0, `ARC_GRAPHICS_INIT_FAILED` reports the failing stage, HRESULT, device removal reason, swapchain format and buffer count. `ARC_INPUT_ATTACH_FAILED` reports Windows input attachment errors. Settings write failures are reported separately. These improvements do not establish that the Epic Games-specific issue is fixed. Missing settings.json on first launch can be normal until a successful settings write.
 
+## DX12 device mismatch (1.1.1)
+
+Version 1.1.1 improves device identity validation, queue association and retry/recovery to address reported queue.deviceMismatch failures. The fix has passed standalone tests with deliberately mismatched devices; confirmation on the affected game configuration is still pending.
+
+| Failure stage | Meaning |
+| --- | --- |
+| queue.notAssociated | A presentation queue could not be established |
+| queue.deviceMismatch | The queue and swap chain have different canonical device identities |
+| queue.notDirect | The selected queue cannot execute graphics command lists |
+| queue.unsupportedNode | Unsupported queue node configuration |
+| queue.unsupportedPerBufferQueues | Unsupported per-buffer presentation queues |
+
+If the issue persists, share the M1 Arc log from the red4ext/logs directory, game and RED4ext versions, launcher, GPU configuration and any recent display mode change. Leave overlays enabled unless investigating a specific documented conflict.
+
+## Controller input does not work (1.1.1)
+
+Check that Experimental Gamepad Support is enabled and the controller is exposed through XInput. Ctrl + Shift + F11 remains available for keyboard recovery. With experimental support enabled, hold View + Menu for two seconds for controller recovery. If gameplay actions leak through the panel, disable experimental support and report the issue. ARC_GAMEPAD_ISOLATION_UNAVAILABLE means the supported game XInput import could not be intercepted.
+
+See [controller configuration](/keybinds). Physical hardware compatibility remains unverified.
+
 ## My settings disappeared after an update
 
 The ordinary release ZIP does not contain or overwrite
@@ -65,7 +85,7 @@ After reopening M1 Arc, acknowledge the one-time update message.
 Use the header Logs switch, select the affected mod and click **Copy diagnostics**
 (1.0.1+). Review the copied report and include it with reproduction steps in
 [Nexus Mods discussions](https://www.nexusmods.com/cyberpunk2077/mods/39311?tab=posts)
-or [GitHub Issues](https://github.com/m1nsook/m1arc/issues).
+or [GitHub Issues](https://github.com/m1nsook/m1arc/issues). You can also use the [official Discord support server](https://discord.gg/mAYhepremH).
 
 If the game crashes before the panel opens, include the relevant original
 RED4ext/REDscript logs and installed versions instead. See the full

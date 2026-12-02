@@ -1,7 +1,20 @@
 ---
-title: "What’s new in 1.1.0"
-description: "Features and migration guidance for M1 Arc 1.1.0."
+title: "What’s new"
+description: "Features and migration guidance for M1 Arc 1.1.1 and 1.1.0."
 ---
+
+## 1.1.1 — Stability and accessibility
+
+- Improved DX12 device identity validation, presentation queue discovery, bounded teardown, retry and diagnostic logging.
+- Added opt-in experimental XInput shortcuts, controller navigation and recovery. See [controller setup](/keybinds).
+- Group identical toasts with a repeat counter without restarting animation or timing.
+- Added optional Discord support links in the welcome and update dialog.
+- Updated English, Polish and Korean translations.
+- Preserved format-1 manifests, settings, profiles and existing keyboard shortcuts. No additional mandatory dependencies.
+
+The DX12 and controller components were exercised using standalone tests. Confirmation on the affected game hardware, physical controllers and Steam Input is pending external validation. See [troubleshooting](/troubleshooting).
+
+## 1.1.0 — Feature update
 
 <Callout kind="info" title="Version compatibility">These features require M1 Arc 1.1.0 or later. Download the corresponding published package from [GitHub Releases](https://github.com/m1nsook/m1arc/releases). Do not use the historical November development artifacts as release packages.</Callout>
 

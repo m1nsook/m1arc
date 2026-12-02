@@ -25,7 +25,7 @@ Reports contain:
 - Pending action counts, framework startup diagnostics and manifest rejection reasons.
 - Timestamped diagnostic entries for the selected mod, newest first.
 
-Review the report before sharing it. The selected mod's settings and mod-authored messages may contain information you do not want to publish. The report may also contain other mods' manifest rejection reasons in its framework startup section. Share it on [Nexus Mods discussions](https://www.nexusmods.com/cyberpunk2077/mods/39311?tab=posts) or [GitHub Issues](https://github.com/m1nsook/m1arc/issues), with steps to reproduce the issue.
+Review the report before sharing it. The selected mod's settings and mod-authored messages may contain information you do not want to publish. The report may also contain other mods' manifest rejection reasons in its framework startup section. Share it on the [official Discord support server](https://discord.gg/mAYhepremH), [Nexus Mods discussions](https://www.nexusmods.com/cyberpunk2077/mods/39311?tab=posts) or [GitHub Issues](https://github.com/m1nsook/m1arc/issues), with steps to reproduce the issue.
 
 ## Redesigned viewer (1.1.0)
 
@@ -34,6 +34,12 @@ The viewer adds severity counters, severity and text filters, a compact table, p
 Refresh results appear in the support report. ARC_REFRESH_REJECTED identifies invalid files; ARC_REFRESH_RETAINED identifies registrations preserved when new files could not be loaded. See [settings and profiles](/settings).
 
 **Compatibility:** Features marked 1.1.0 require M1 Arc 1.1.0 or later. Existing format-1 definitions remain supported. See [what changed in 1.1.0](/development).
+
+## Graphics initialization diagnostics (1.1.1)
+
+If M1 Arc cannot open, the disk log is more useful than the in-panel report. Look for ARC_GRAPHICS_INIT_FAILED and ARC_GRAPHICS_READY. The expanded graphics diagnostics include the render device index, adapter and LUID, queue discovery method, device identities, queue type and node mask, formats, dimensions, HRESULT and device removal reason. ARC_GRAPHICS_DRAIN_DEFERRED indicates GPU work could not retire within the teardown budget.
+
+Include the log and hardware information when reporting initialization failures. See [troubleshooting](/troubleshooting) for the failure stages.
 
 ## For mod authors
 

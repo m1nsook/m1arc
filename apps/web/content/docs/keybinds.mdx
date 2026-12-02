@@ -1,6 +1,6 @@
 ---
 title: "Shortcut and keybinds"
-description: "Panel shortcut and keyboard handling"
+description: "Panel shortcuts, keyboard handling and experimental controller support"
 ---
 
 M1 Arc uses a **user-selected** shortcut for its native settings panel. You choose it the first time you launch
@@ -14,6 +14,32 @@ required to close it. The framework also includes an emergency
 recovery combination (`Ctrl+Shift+F11`) intended for stuck input.
 
 When the panel is closed, normal keyboard and mouse input continue to reach the game.
+
+## Experimental Gamepad Support (1.1.1)
+
+Controller support is disabled by default. Open the shortcut dialog using the key button in the toolbar and enable Experimental Gamepad Support. Clear the setting to stop polling and restore normal gameplay input; the saved chord is retained.
+
+For controller-only setup, close Cyberpunk and add `"experimental_gamepad": true` to the existing `overlay` object in `red4ext/plugins/m1arc/settings.json`. Preserve the other fields. For a fresh installation only, this minimal configuration can be used:
+
+~~~json
+{
+  "schema": 1,
+  "overlay": { "experimental_gamepad": true },
+  "values": {},
+  "profiles": {}
+}
+~~~
+
+Hold View + Menu for two seconds to open recovery setup with experimental support enabled. The keyboard recovery combination Ctrl + Shift + F11 remains available.
+
+### Recording and navigation
+
+- Select Capture under Controller shortcut, release the activation button, hold the desired combination, release all buttons, preview and save. For example, LB + RB, LB + D-Pad Up or L3 + R3. Triggers may also be used. A and B require a second button.
+- A saved controller chord toggles the panel on release. Keyboard and controller shortcuts can coexist. Cancel discards the preview; holding B for one second cancels active controller recording.
+- Use D-Pad or left stick to move focus, A to activate, B to back out of supported dialogs. Select sliders with A and adjust left/right. Close the panel using the Close button or saved shortcut.
+- Search and log-filter text entry and per-mod keyboard hotkey recording still need a text or keyboard input source.
+
+<Callout kind="warning" title="Experimental compatibility">XInput controllers are the intended target. Physical controllers and Steam Input remain pending external validation. Native DualShock 4 and DualSense input is not implemented. Steam Input may expose these as XInput devices. Input isolation may be incomplete on game input paths other than the supported XInput import.</Callout>
 
 ## Per-mod gameplay hotkeys
 
