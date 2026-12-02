@@ -98,6 +98,13 @@ bool InstallGamepadIsolation() noexcept
     auto** slot = FindGamePollImport();
     if (!slot || !*slot) return false;
     auto* original = *slot;
+    if (original == reinterpret_cast<void*>(&PollForGame)) return false;
+    // A later overlay can keep a pointer to our callback after installing
+    // its own hook. Keep this opt-in callback callable until process exit.
+    HMODULE callbackModule = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                            reinterpret_cast<LPCWSTR>(&PollForGame), &callbackModule))
+        return false;
     originalGamePoll.store(reinterpret_cast<GamepadPoller::GetState>(original));
     if (!ReplaceImport(slot, original, reinterpret_cast<void*>(&PollForGame))) return false;
     gameImport = slot;

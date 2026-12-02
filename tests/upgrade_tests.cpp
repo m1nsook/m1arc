@@ -91,6 +91,7 @@ int main() {
     REQUIRE(upgrade::Prepare(again));
     auto migrated = nlohmann::json::parse(again.Snapshot());
     REQUIRE(upgrade::SavedShortcut(migrated)==chord);
+    REQUIRE(!upgrade::ExperimentalGamepadEnabled(migrated));
     REQUIRE(upgrade::SavedControllerShortcut(migrated)==0);
     REQUIRE(upgrade::KeyboardShortcutEnabled(migrated));
     REQUIRE(migrated["overlay"]==previous110["overlay"]);
