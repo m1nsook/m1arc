@@ -16,12 +16,22 @@
 #include "graphics_retry.hpp"
 
 namespace m1arc {
+std::mutex& PresentationMutex() noexcept;
+class PresentationResize {
+public:
+    PresentationResize() noexcept;
+    ~PresentationResize();
+    PresentationResize(const PresentationResize&) = delete;
+    PresentationResize& operator=(const PresentationResize&) = delete;
+    static bool Pending() noexcept;
+};
 std::uintptr_t ResolveGameSymbol(std::uint32_t hash) noexcept;
 
 struct GameFrame {
     IDXGISwapChain4* swapchain = nullptr;
-    ID3D12CommandQueue* queue = nullptr;
+    std::int32_t deviceIndex = 0;
     HWND window = nullptr;
+    IUnknown* legacyQueue = nullptr;
 };
 GameFrame DiscoverGameFrame(std::int32_t deviceIndex) noexcept;
 
@@ -31,9 +41,11 @@ GameFrame DiscoverGameFrame(std::int32_t deviceIndex) noexcept;
 class Renderer final {
 public:
     static Renderer& Get() noexcept;
-    void Present(const GameFrame& frame) noexcept;
+    bool Present(const GameFrame& frame) noexcept;
     void PrepareFrame() noexcept;
-    void Reset(bool shutdown = false) noexcept;
+    bool Reset(bool shutdown = false) noexcept;
+    void ResetForChain(IDXGISwapChain* chain) noexcept;
+    void FrameMissing(std::int32_t index) noexcept;
 private:
     Renderer() = default;
     bool Initialize(const GameFrame& frame) noexcept;
@@ -43,10 +55,17 @@ private:
         Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
         Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> commands;
         D3D12_CPU_DESCRIPTOR_HANDLE target{};
+        UINT64 submission = 0;
     };
     std::recursive_mutex mutex_;
     Microsoft::WRL::ComPtr<IDXGISwapChain4> swapchain_;
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue_;
+    Microsoft::WRL::ComPtr<ID3D12Fence> fence_;
+    UINT64 lastSubmission_ = 0;
+    std::array<UINT64, DXGI_MAX_SWAP_CHAIN_BUFFERS> imguiSubmissions_{};
+    UINT imguiFrame_ = 0;
+    HRESULT submissionSignal_ = S_OK;
+    std::uint64_t drainRetryAt_ = 0;
     Microsoft::WRL::ComPtr<ID3D12Device> device_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> descriptors_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> targets_;
@@ -54,6 +73,7 @@ private:
     std::array<ImDrawData,3> staging_{};
     ImGuiStyle style_{};
     SIZE size_{};
+    std::int32_t activeIndex_ = 0;
     HWND window_ = nullptr;
     GraphicsRetry retry_;
     bool initialized_ = false;
@@ -95,6 +115,7 @@ private:
     PresentFn originalPresent_ = nullptr;
     ResizeFn originalResize_ = nullptr;
     ShutdownFn originalShutdown_ = nullptr;
+    std::atomic_bool active_{false};
     std::atomic_bool frameFound_{false};
     std::atomic_bool frameMissing_{false};
     std::atomic_bool inputAttachFailed_{false};

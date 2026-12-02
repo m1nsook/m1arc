@@ -11,6 +11,9 @@
 #include "breach_select.hpp"
 #include "state.hpp"
 #include "upgrade.hpp"
+#include "disk_logs.hpp"
+#include "system_diagnostics.hpp"
+#include "controller_experiment.hpp"
 
 
 #include <RED4ext/Api/v1/GameState.hpp>
@@ -36,7 +39,7 @@ using RED4ext::IScriptable;
 void Version(IScriptable*,CStackFrame* frame,CString* output,std::int64_t)
 {
     frame->code++;
-    if (output) *output=CString("1.1.0");
+    if (output) *output=CString(M1ARC_BUILD_VERSION);
 }
 void Register(IScriptable*,CStackFrame* frame,bool* output,std::int64_t)
 {
@@ -239,7 +242,7 @@ bool BaseInitializationFinished(RED4ext::CGameApplication*)
 {
     m1arc::InputRouter::Get().ArmFirstRun();
     m1arc::RenderBridge::Get().LogInfo(
-        "m1arc: game base initialization complete; shortcut setup armed");
+        "[Lifecycle] Game base initialized; shortcut setup armed");
     return true;
 }
 RED4ext::v1::GameState baseGameCallbacks{
@@ -361,37 +364,53 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(
 
     const auto folder=ModuleDirectory();
     if (folder.empty()) return false;
+    const bool controllerExperiment=m1arc::ControllerExperimentInstalled(folder);
+    m1arc::InputRouter::Get().ConfigureControllerExperiment(controllerExperiment);
+    const auto logRoot=folder.parent_path().parent_path()/L"logs"/L"m1arc-logs";
+    const bool diskReady=m1arc::LocalLogs().Configure(logRoot);
+    const auto info=[&](const std::string& line) {
+        m1arc::LocalLogs().Framework("INFO",line);
+        if (sdk && sdk->logger && sdk->logger->Info) sdk->logger->Info(handle,line.c_str());
+    };
+    const auto warn=[&](const std::string& line) {
+        m1arc::LocalLogs().Framework("WARNING",line);
+        if (sdk && sdk->logger && sdk->logger->Warn) sdk->logger->Warn(handle,line.c_str());
+    };
+    if (!diskReady) warn("[Logs] Dedicated log folder unavailable; RED4ext logging remains active");
     m1arc::Store().Configure(folder / L"settings.json");
     if (!m1arc::Store().Ready()) {
         const auto message = "ARC_SETTINGS_UNAVAILABLE: " + m1arc::Store().LastError();
         m1arc::Settings().AddStartupDiagnostic(message);
-        if (sdk && sdk->logger && sdk->logger->Warn) sdk->logger->Warn(handle, message.c_str());
+        warn("[Settings] "+message);
     }
     if (!m1arc::upgrade::Prepare(m1arc::Store()))
         m1arc::Settings().AddStartupDiagnostic("ARC_UPGRADE_PREPARE_FAILED: "+m1arc::Store().LastError());
     m1arc::Translations().Configure(folder, m1arc::Store());
     m1arc::breach::Initialize();
-    // Log exact reason even if the addon's own board capture never fires.
-    if (sdk && sdk->logger && sdk->logger->Info)
-        sdk->logger->Info(handle,m1arc::breach::StatusMessage());
     // Manifest discovery is native and data-only; REDscript supplies the
     // actual gameplay logic. No CET, Lua, or automatic code execution.
     const auto manifestReport=m1arc::LoadManifests(folder,m1arc::Settings());
     const auto loader=GetModuleHandleW(L"RED4ext.dll");
-    m1arc::Settings().SetDiagnosticEnvironment(ModuleFileVersion(nullptr),
-        loader ? ModuleFileVersion(loader) : "unknown (DLL module not found)");
-    m1arc::Settings().AddStartupDiagnostic("Manifest discovery: "+
-        std::to_string(manifestReport.registered)+" registered; "+
-        std::to_string(manifestReport.rejected)+" rejected");
+    const auto gameVersion=ModuleFileVersion(nullptr);
+    const auto loaderVersion=loader ? ModuleFileVersion(loader) : "unknown";
+    m1arc::Settings().SetDiagnosticEnvironment(gameVersion,loaderVersion);
+    try {
+        const auto diagnostic=[&](const std::string& line) {
+            info(line);
+            m1arc::Settings().AddStartupDiagnostic(line);
+        };
+        diagnostic("[Startup] M1 Arc " M1ARC_BUILD_VERSION " | Game executable: "+gameVersion+
+                   " | RED4ext DLL: "+loaderVersion);
+        for (const auto& line:m1arc::diagnostics::SystemSummary()) diagnostic(line);
+        diagnostic(std::string("[Settings] Store: ")+(m1arc::Store().Ready() ? "ready" : "unavailable")+
+                   " | Experimental gamepad: "+(controllerExperiment ? "enabled (marker present)" : "disabled (marker absent)"));
+        diagnostic("[Mods] Manifest discovery: "+std::to_string(manifestReport.registered)+" registered; "+
+                   std::to_string(manifestReport.rejected)+" rejected");
+    } catch (...) { /* Diagnostics are optional. */ }
     for (const auto& reason:manifestReport.errors)
         m1arc::Settings().AddStartupDiagnostic("ARC_MANIFEST_REJECTED: "+reason);
-    m1arc::Settings().AddStartupDiagnostic(m1arc::breach::StatusMessage());
-    if (sdk && sdk->logger && sdk->logger->Warn) {
-        for (const auto& error:manifestReport.errors) {
-            const std::string warning="m1arc mod: "+error;
-            sdk->logger->Warn(handle,warning.c_str());
-        }
-    }
+    for (const auto& error:manifestReport.errors)
+        warn("[Mods] ARC_MANIFEST_REJECTED: "+error);
 #ifdef M1ARC_ENABLE_DEV_PREVIEW
     // Explicit development builds only. Normal DLLs ignore old markers.
     (void)m1arc::dev::RegisterIfEnabled(folder,m1arc::Settings());
@@ -407,17 +426,13 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(
         !sdk->gameStates->Add(handle, RED4ext::EGameStateType::BaseInitialization,
                              &baseGameCallbacks)) {
         m1arc::Settings().AddStartupDiagnostic("ARC_BASE_CALLBACK_UNAVAILABLE: first-run setup deferred");
-        if (sdk && sdk->logger && sdk->logger->Warn)
-            sdk->logger->Warn(handle,
-                "m1arc: base initialization callback unavailable; first-run setup deferred");
+        warn("[Lifecycle] ARC_BASE_CALLBACK_UNAVAILABLE: first-run setup deferred");
     }
 
     if (!m1arc::RenderBridge::Get().Install(handle,sdk)) {
         // A missing or version-incompatible graphics symbol must never
         // prevent Cyberpunk from starting or block its input.
-        if (sdk && sdk->logger && sdk->logger->Warn)
-            sdk->logger->Warn(handle,
-                "m1arc: renderer unavailable for this game build; overlay disabled");
+        warn("[Graphics] Renderer unavailable for this game build; overlay disabled");
     }
     return true;
 }
@@ -426,7 +441,7 @@ RED4EXT_C_EXPORT void RED4EXT_CALL Query(RED4ext::v1::PluginInfo* info)
 {
     info->name=L"m1arc";
     info->author=L"MISO";
-    info->version=RED4EXT_V1_SEMVER(1,1,0);
+    info->version=RED4EXT_V1_SEMVER(M1ARC_VERSION_MAJOR, M1ARC_VERSION_MINOR, M1ARC_VERSION_PATCH);
     info->runtime=RED4EXT_V1_RUNTIME_VERSION_LATEST;
     info->sdk=RED4EXT_V1_SDK_VERSION_CURRENT;
 }

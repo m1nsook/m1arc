@@ -66,7 +66,7 @@ int main()
     // same settings.json as the mods. It must be readable on a fresh
     // startup BEFORE any HWND/input hook is attached.
     constexpr int f11 = 0x7A; // Win32 VK_F11
-    REQUIRE(store.Update([](nlohmann::json& document) {
+    REQUIRE(store.Update([f11](nlohmann::json& document) {
         document["overlay"]["hotkey"] = f11;
         document["overlay"]["theme"] = "light";
     }));

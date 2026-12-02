@@ -62,9 +62,60 @@
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #include <d3dcompiler.h>
+#include <wrl/client.h>
+#include <memory>
 #ifdef _MSC_VER
 #pragma comment(lib, "d3dcompiler") // Automatically link with d3dcompiler.lib as we are using D3DCompile() below.
 #endif
+
+// Keep upload resources alive until the game queue retires the copy.
+struct ImGui_ImplDX12_FontUpload
+{
+    Microsoft::WRL::ComPtr<ID3D12Resource> buffer;
+    Microsoft::WRL::ComPtr<ID3D12Resource> texture;
+    Microsoft::WRL::ComPtr<ID3D12Device> device;
+    Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
+    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list;
+    Microsoft::WRL::ComPtr<ID3D12Fence> fence;
+    Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
+    HRESULT signal = S_OK;
+    std::unique_ptr<ImGui_ImplDX12_FontUpload> next;
+};
+
+// These uploads do not own swap-chain resources. Keep them alive across
+// renderer reset until their queue retires them, without blocking DXGI.
+static std::unique_ptr<ImGui_ImplDX12_FontUpload> g_DeferredFontUploads;
+
+static bool ImGui_ImplDX12_FontUploadRetired(ImGui_ImplDX12_FontUpload& upload)
+{
+    if (upload.fence->GetCompletedValue() >= 1 || FAILED(upload.device->GetDeviceRemovedReason()))
+        return true;
+    if (FAILED(upload.signal)) upload.signal = upload.queue->Signal(upload.fence.Get(), 1);
+    return false;
+}
+
+static bool ImGui_ImplDX12_CollectFontUploads(ID3D12Device* device)
+{
+    unsigned pending = 0;
+    bool unsignaled = false;
+    auto* entry = &g_DeferredFontUploads;
+    while (*entry) {
+        auto& upload = **entry;
+        if (ImGui_ImplDX12_FontUploadRetired(upload)) {
+            auto retired = std::move(*entry);
+            *entry = std::move(retired->next);
+        } else {
+            if (upload.device.Get() == device) {
+                ++pending;
+                unsignaled |= FAILED(upload.signal);
+            }
+            entry = &upload.next;
+        }
+    }
+    // A replacement may start while an earlier, successfully fenced
+    // upload completes. Keep a bound for repeated resets on a stuck queue.
+    return unsignaled || pending >= 4;
+}
 
 // DirectX data
 struct ImGui_ImplDX12_Data
@@ -74,6 +125,7 @@ struct ImGui_ImplDX12_Data
     ID3D12PipelineState* pPipelineState;
     DXGI_FORMAT RTVFormat;
     ID3D12Resource* pFontTextureResource;
+    ImGui_ImplDX12_FontUpload* FontUpload;
     D3D12_CPU_DESCRIPTOR_HANDLE hFontSrvCpuDescHandle;
     D3D12_GPU_DESCRIPTOR_HANDLE hFontSrvGpuDescHandle;
     ID3D12DescriptorHeap* pd3dSrvDescHeap;
@@ -372,7 +424,15 @@ void ImGui_ImplDX12_RenderDrawData(ImDrawData* draw_data, ID3D12GraphicsCommandL
     }
 }
 
-static void ImGui_ImplDX12_CreateFontsTexture(ID3D12CommandQueue* apCommandQueue)
+static thread_local ImGui_ImplDX12_InitError g_InitError{nullptr, S_OK};
+ImGui_ImplDX12_InitError ImGui_ImplDX12_GetLastInitError() { return g_InitError; }
+static bool InitFailed(const char* stage, HRESULT hr)
+{
+    g_InitError = {stage, hr};
+    return false;
+}
+
+static bool ImGui_ImplDX12_CreateFontsTexture(ID3D12CommandQueue* apCommandQueue)
 {
     // Build texture atlas
     ImGuiIO& io = ImGui::GetIO();
@@ -381,8 +441,9 @@ static void ImGui_ImplDX12_CreateFontsTexture(ID3D12CommandQueue* apCommandQueue
     int width, height;
     io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
 
-    // Upload texture to graphics system
+    // Upload texture on the game's presentation queue.
     {
+        using Microsoft::WRL::ComPtr;
         D3D12_HEAP_PROPERTIES props;
         memset(&props, 0, sizeof(D3D12_HEAP_PROPERTIES));
         props.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -403,8 +464,10 @@ static void ImGui_ImplDX12_CreateFontsTexture(ID3D12CommandQueue* apCommandQueue
         desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         desc.Flags = D3D12_RESOURCE_FLAG_NONE;
 
-        ID3D12Resource* pTexture = nullptr;
-        bd->pd3dDevice->CreateCommittedResource(&props, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&pTexture));
+        ComPtr<ID3D12Resource> texture;
+        HRESULT hr = bd->pd3dDevice->CreateCommittedResource(&props, D3D12_HEAP_FLAG_NONE,
+            &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texture));
+        if (FAILED(hr)) return InitFailed("DX12.Font.CreateTexture", hr);
 
         UINT uploadPitch = (width * 4 + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1u) & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1u);
         UINT uploadSize = height * uploadPitch;
@@ -424,20 +487,21 @@ static void ImGui_ImplDX12_CreateFontsTexture(ID3D12CommandQueue* apCommandQueue
         props.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_UNKNOWN;
         props.MemoryPoolPreference = D3D12_MEMORY_POOL_UNKNOWN;
 
-        ID3D12Resource* uploadBuffer = nullptr;
-        HRESULT hr = bd->pd3dDevice->CreateCommittedResource(&props, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&uploadBuffer));
-        IM_ASSERT(SUCCEEDED(hr));
+        auto upload = std::make_unique<ImGui_ImplDX12_FontUpload>();
+        hr = bd->pd3dDevice->CreateCommittedResource(&props, D3D12_HEAP_FLAG_NONE, &desc,
+            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload->buffer));
+        if (FAILED(hr)) return InitFailed("DX12.Font.CreateUploadBuffer", hr);
 
         void* mapped = nullptr;
-        D3D12_RANGE range = {0, uploadSize};
-        hr = uploadBuffer->Map(0, &range, &mapped);
-        IM_ASSERT(SUCCEEDED(hr));
+        const D3D12_RANGE readRange = {0, 0};
+        hr = upload->buffer->Map(0, &readRange, &mapped);
+        if (FAILED(hr)) return InitFailed("DX12.Font.MapUploadBuffer", hr);
         for (int y = 0; y < height; y++)
             memcpy((void*)((uintptr_t)mapped + y * uploadPitch), pixels + y * width * 4, width * 4);
-        uploadBuffer->Unmap(0, &range);
+        upload->buffer->Unmap(0, nullptr);
 
         D3D12_TEXTURE_COPY_LOCATION srcLocation = {};
-        srcLocation.pResource = uploadBuffer;
+        srcLocation.pResource = upload->buffer.Get();
         srcLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
         srcLocation.PlacedFootprint.Footprint.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
         srcLocation.PlacedFootprint.Footprint.Width = width;
@@ -446,61 +510,44 @@ static void ImGui_ImplDX12_CreateFontsTexture(ID3D12CommandQueue* apCommandQueue
         srcLocation.PlacedFootprint.Footprint.RowPitch = uploadPitch;
 
         D3D12_TEXTURE_COPY_LOCATION dstLocation = {};
-        dstLocation.pResource = pTexture;
+        dstLocation.pResource = texture.Get();
         dstLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         dstLocation.SubresourceIndex = 0;
 
         D3D12_RESOURCE_BARRIER barrier = {};
         barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
-        barrier.Transition.pResource = pTexture;
+        barrier.Transition.pResource = texture.Get();
         barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
         barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
         barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 
-        ID3D12Fence* fence = nullptr;
-        hr = bd->pd3dDevice->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence));
-        IM_ASSERT(SUCCEEDED(hr));
+        hr = bd->pd3dDevice->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&upload->fence));
+        if (FAILED(hr)) return InitFailed("DX12.Font.CreateFence", hr);
 
-        HANDLE event = CreateEvent(0, 0, 0, 0);
-        IM_ASSERT(event != nullptr);
+        hr = bd->pd3dDevice->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                                     IID_PPV_ARGS(&upload->allocator));
+        if (FAILED(hr)) return InitFailed("DX12.Font.CreateAllocator", hr);
+        hr = bd->pd3dDevice->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
+            upload->allocator.Get(), nullptr, IID_PPV_ARGS(&upload->list));
+        if (FAILED(hr)) return InitFailed("DX12.Font.CreateCommandList", hr);
 
-        D3D12_COMMAND_QUEUE_DESC queueDesc = {};
-        queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-        queueDesc.Flags = D3D12_COMMAND_QUEUE_FLAG_NONE;
-        queueDesc.NodeMask = 1;
+        upload->list->CopyTextureRegion(&dstLocation, 0, 0, 0, &srcLocation, nullptr);
+        upload->list->ResourceBarrier(1, &barrier);
+        hr = upload->list->Close();
+        if (FAILED(hr)) return InitFailed("DX12.Font.CloseCommandList", hr);
 
-        //ID3D12CommandQueue* cmdQueue = nullptr;
-        //hr = bd->pd3dDevice->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&cmdQueue));
-        //IM_ASSERT(SUCCEEDED(hr));
-
-        ID3D12CommandAllocator* cmdAlloc = nullptr;
-        hr = bd->pd3dDevice->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&cmdAlloc));
-        IM_ASSERT(SUCCEEDED(hr));
-
-        ID3D12GraphicsCommandList* cmdList = nullptr;
-        hr = bd->pd3dDevice->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, cmdAlloc, nullptr, IID_PPV_ARGS(&cmdList));
-        IM_ASSERT(SUCCEEDED(hr));
-
-        cmdList->CopyTextureRegion(&dstLocation, 0, 0, 0, &srcLocation, nullptr);
-        cmdList->ResourceBarrier(1, &barrier);
-
-        hr = cmdList->Close();
-        IM_ASSERT(SUCCEEDED(hr));
-
-        apCommandQueue->ExecuteCommandLists(1, (ID3D12CommandList* const*)&cmdList);
-        hr = apCommandQueue->Signal(fence, 1);
-        IM_ASSERT(SUCCEEDED(hr));
-
-        fence->SetEventOnCompletion(1, event);
-        WaitForSingleObject(event, INFINITE);
-
-        cmdList->Release();
-        cmdAlloc->Release();
-        //cmdQueue->Release();
-        CloseHandle(event);
-        fence->Release();
-        uploadBuffer->Release();
+        // The subsequent overlay draw uses this same queue, so the copy
+        // is ordered before the draw without blocking the Present callback.
+        upload->device = bd->pd3dDevice;
+        upload->queue = apCommandQueue;
+        upload->texture = texture;
+        ID3D12CommandList* commands[]{upload->list.Get()};
+        apCommandQueue->ExecuteCommandLists(1, commands);
+        hr = upload->signal = apCommandQueue->Signal(upload->fence.Get(), 1);
+        bd->FontUpload = upload.release();
+        bd->pFontTextureResource = texture.Detach();
+        if (FAILED(hr)) return InitFailed("DX12.Font.Signal", hr);
 
         // Create texture view
         D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc;
@@ -510,9 +557,7 @@ static void ImGui_ImplDX12_CreateFontsTexture(ID3D12CommandQueue* apCommandQueue
         srvDesc.Texture2D.MipLevels = desc.MipLevels;
         srvDesc.Texture2D.MostDetailedMip = 0;
         srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        bd->pd3dDevice->CreateShaderResourceView(pTexture, &srvDesc, bd->hFontSrvCpuDescHandle);
-        SafeRelease(bd->pFontTextureResource);
-        bd->pFontTextureResource = pTexture;
+        bd->pd3dDevice->CreateShaderResourceView(bd->pFontTextureResource, &srvDesc, bd->hFontSrvCpuDescHandle);
     }
 
     // Store our identifier
@@ -526,14 +571,7 @@ static void ImGui_ImplDX12_CreateFontsTexture(ID3D12CommandQueue* apCommandQueue
     // command-line (this is what we do in the example_win32_direct12/build_win32.bat file)
     static_assert(sizeof(ImTextureID) >= sizeof(bd->hFontSrvGpuDescHandle.ptr), "Can't pack descriptor handle into TexID, 32-bit not supported yet.");
     io.Fonts->SetTexID((ImTextureID)bd->hFontSrvGpuDescHandle.ptr);
-}
-
-static thread_local ImGui_ImplDX12_InitError g_InitError{nullptr, S_OK};
-ImGui_ImplDX12_InitError ImGui_ImplDX12_GetLastInitError() { return g_InitError; }
-static bool InitFailed(const char* stage, HRESULT hr)
-{
-    g_InitError = {stage, hr};
-    return false;
+    return true;
 }
 
 bool ImGui_ImplDX12_CreateDeviceObjects(ID3D12CommandQueue* apCommandQueue)
@@ -544,6 +582,8 @@ bool ImGui_ImplDX12_CreateDeviceObjects(ID3D12CommandQueue* apCommandQueue)
         return InitFailed("ImGui.DX12.invalidBackendOrQueue", E_INVALIDARG);
     if (bd->pPipelineState)
         ImGui_ImplDX12_InvalidateDeviceObjects();
+    if (ImGui_ImplDX12_CollectFontUploads(bd->pd3dDevice))
+        return InitFailed("DX12.Font.PendingRetirement", DXGI_ERROR_WAS_STILL_DRAWING);
 
     // Create the root signature
     {
@@ -769,9 +809,7 @@ bool ImGui_ImplDX12_CreateDeviceObjects(ID3D12CommandQueue* apCommandQueue)
     if (FAILED(result_pipeline_state))
         return InitFailed("DX12.CreateGraphicsPipelineState", result_pipeline_state);
 
-    ImGui_ImplDX12_CreateFontsTexture(apCommandQueue);
-
-    return true;
+    return ImGui_ImplDX12_CreateFontsTexture(apCommandQueue);
 }
 
 static void ImGui_ImplDX12_DestroyRenderBuffers(ImGui_ImplDX12_RenderBuffers* render_buffers)
@@ -781,6 +819,20 @@ static void ImGui_ImplDX12_DestroyRenderBuffers(ImGui_ImplDX12_RenderBuffers* re
     render_buffers->IndexBufferSize = render_buffers->VertexBufferSize = 0;
 }
 
+static void ImGui_ImplDX12_ReclaimFontUpload(ImGui_ImplDX12_Data& bd, bool detach)
+{
+    auto* upload = bd.FontUpload;
+    if (!upload) return;
+    if (ImGui_ImplDX12_FontUploadRetired(*upload)) {
+        delete upload;
+        bd.FontUpload = nullptr;
+    } else if (detach) {
+        upload->next = std::move(g_DeferredFontUploads);
+        g_DeferredFontUploads.reset(upload);
+        bd.FontUpload = nullptr;
+    }
+}
+
 void ImGui_ImplDX12_InvalidateDeviceObjects()
 {
     ImGui_ImplDX12_Data* bd = ImGui_ImplDX12_GetBackendData();
@@ -788,6 +840,7 @@ void ImGui_ImplDX12_InvalidateDeviceObjects()
         return;
 
     ImGuiIO& io = ImGui::GetIO();
+    ImGui_ImplDX12_ReclaimFontUpload(*bd, true);
     SafeRelease(bd->pRootSignature);
     SafeRelease(bd->pPipelineState);
     SafeRelease(bd->pFontTextureResource);
@@ -858,6 +911,8 @@ void ImGui_ImplDX12_NewFrame(ID3D12CommandQueue* apCommandQueue)
     ImGui_ImplDX12_Data* bd = ImGui_ImplDX12_GetBackendData();
     IM_ASSERT(bd != nullptr && "Context or backend not initialized! Did you call ImGui_ImplDX12_Init()?");
 
+    ImGui_ImplDX12_CollectFontUploads(bd->pd3dDevice);
+    ImGui_ImplDX12_ReclaimFontUpload(*bd, false);
     if (!bd->pPipelineState || !ImGui::GetIO().Fonts->IsBuilt())
         ImGui_ImplDX12_CreateDeviceObjects(apCommandQueue);
 }

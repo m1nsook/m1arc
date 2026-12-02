@@ -1,3 +1,5 @@
+#include "controller_experiment.hpp"
+#include <fstream>
 #include "upgrade.hpp"
 #include "check.hpp"
 #include <filesystem>
@@ -10,6 +12,20 @@ int main() {
     StateStore store;
     store.Configure(path);
     REQUIRE(store.Ready());
+    const auto experimentFolder=path.parent_path()/"controller-experiment-test";
+    std::filesystem::create_directories(experimentFolder);
+    const auto marker=experimentFolder/kControllerExperimentMarker;
+    REQUIRE(!ControllerExperimentInstalled(experimentFolder));
+    REQUIRE(store.Update([](auto& d) { d["overlay"]["experimental_gamepad"] = true; }));
+    REQUIRE(!ControllerExperimentInstalled(experimentFolder)); // legacy JSON cannot enable
+    std::filesystem::create_directory(marker);
+    REQUIRE(!ControllerExperimentInstalled(experimentFolder)); // directories do not enable
+    std::filesystem::remove(marker);
+    { std::ofstream flag(marker); flag << "M1 Arc controller experiment"; }
+    REQUIRE(ControllerExperimentInstalled(experimentFolder));
+    std::filesystem::remove(marker);
+    REQUIRE(!ControllerExperimentInstalled(experimentFolder));
+    std::filesystem::remove(experimentFolder);
     REQUIRE(upgrade::Version("1.0.10")>upgrade::Version("1.0.2"));
     REQUIRE(store.Update([](auto& d){
         d["overlay"]={{"hotkey",32},{"dark",true}};
@@ -72,5 +88,47 @@ int main() {
     upgrade::SaveShortcut(fresh,chord);
     REQUIRE(upgrade::Field(fresh,"previous_version").empty());
     REQUIRE(upgrade::WelcomePending(fresh));
+    REQUIRE(again.Update([](auto& d) {
+        d["upgrade"]["completed_version"]="1.1.0";
+        d["upgrade"]["welcome_version"]="1.1.0";
+        d["overlay"]["language"]="pl_PL";
+    }));
+    const auto previous110 = nlohmann::json::parse(again.Snapshot());
+    REQUIRE(upgrade::Prepare(again));
+    auto migrated = nlohmann::json::parse(again.Snapshot());
+    REQUIRE(upgrade::SavedShortcut(migrated)==chord);
+    REQUIRE(!ControllerExperimentInstalled(experimentFolder));
+    REQUIRE(upgrade::SavedControllerShortcut(migrated)==0);
+    REQUIRE(upgrade::KeyboardShortcutEnabled(migrated));
+    REQUIRE(migrated["overlay"]==previous110["overlay"]);
+    REQUIRE(migrated["values"]==previous110["values"]);
+    REQUIRE(migrated["profiles"]==previous110["profiles"]);
+
+    constexpr auto controller = kControllerLT | 0x0002u;
+    REQUIRE(again.Update([](auto& d) {
+        upgrade::SaveControllerShortcut(d, controller);
+        d["overlay"]["keyboard_shortcut_enabled"]=false;
+    }));
+    StateStore controllerRestart;
+    controllerRestart.Configure(path);
+    auto controllerState = nlohmann::json::parse(controllerRestart.Snapshot());
+    REQUIRE(upgrade::SavedControllerShortcut(controllerState)==controller);
+    REQUIRE(!upgrade::KeyboardShortcutEnabled(controllerState));
+    REQUIRE(upgrade::SavedShortcut(controllerState)==chord);
+    REQUIRE(controllerRestart.Update([](auto& d) { upgrade::SaveControllerShortcut(d, 0); }));
+    auto cleared = nlohmann::json::parse(controllerRestart.Snapshot());
+    REQUIRE(upgrade::SavedControllerShortcut(cleared)==0);
+    REQUIRE(upgrade::ControllerShortcutConfigured(cleared));
+    REQUIRE(upgrade::SavedShortcut(cleared)==chord);
+    for (const auto malformed : {nlohmann::json(-1), nlohmann::json(1ull<<32),
+                                 nlohmann::json("LB + UP"), nlohmann::json(2.5)}) {
+        cleared["overlay"]["controller_shortcut"]=malformed;
+        REQUIRE(upgrade::SavedControllerShortcut(cleared)==0);
+    }
+    nlohmann::json controllerOnly = nlohmann::json::object();
+    upgrade::SaveControllerShortcut(controllerOnly, controller);
+    REQUIRE(upgrade::WelcomePending(controllerOnly));
+    REQUIRE(upgrade::SavedShortcut(controllerOnly)==0);
+    REQUIRE(upgrade::SavedControllerShortcut(controllerOnly)==controller);
     fs::remove_all(path.parent_path(),ec);
 }

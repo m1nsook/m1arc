@@ -95,6 +95,29 @@ int main() {
     REQUIRE(saved["values"]["sample.weight"]["mode"] == "High");
     REQUIRE(saved["profiles"].contains("slot1"));
 
+    // The distributed dictionaries must all cover every added gamepad string.
+    const auto locales = fs::path(__FILE__).parent_path().parent_path() / "locales";
+    const auto read = [&](const char* locale) {
+        std::ifstream file(locales / locale, std::ios::binary);
+        return nlohmann::json::parse(file).at("strings");
+    };
+    const auto english = read("en_US.json");
+    const auto polish = read("pl_PL.json");
+    const auto korean = read("ko_KR.json");
+    for (const auto* key : {"ui.welcome_discussion", "ui.welcome_discord"}) {
+        REQUIRE(english.contains(key) && !english.at(key).get<std::string>().empty());
+        REQUIRE(polish.contains(key) && !polish.at(key).get<std::string>().empty());
+        REQUIRE(korean.contains(key) && !korean.at(key).get<std::string>().empty());
+    }
+    unsigned controllerStrings = 0;
+    for (const auto& [key, text] : english.items()) {
+        if (!key.starts_with("pad.")) continue;
+        ++controllerStrings;
+        REQUIRE(text.is_string() && !text.get<std::string>().empty());
+        REQUIRE(polish.contains(key) && !polish.at(key).get<std::string>().empty());
+        REQUIRE(korean.contains(key) && !korean.at(key).get<std::string>().empty());
+    }
+    REQUIRE(controllerStrings >= 25);
     fs::remove_all(root, ec);
     std::cout << "Native JSON localization tests passed\n";
     return 0;

@@ -12,6 +12,8 @@
 #include <RED4ext/GameEngine.hpp>
 #include <algorithm>
 #include <cstring>
+#include <cstdlib>
+#include <utility>
 #include <vector>
 
 namespace m1arc {
@@ -52,6 +54,9 @@ void InputRouter::ReadKeyFromSettings() noexcept
     try {
         const auto doc = nlohmann::json::parse(Store().Snapshot());
         shortcut_.store(upgrade::SavedShortcut(doc));
+        keyboardEnabled_.store(upgrade::KeyboardShortcutEnabled(doc));
+        controllerBinding_.store(upgrade::SavedControllerShortcut(doc));
+        controllerConfigured_.store(upgrade::ControllerShortcutConfigured(doc));
     } catch (...) {}
 }
 
@@ -73,6 +78,7 @@ bool InputRouter::Attach(HWND hwnd) noexcept
     {
         std::lock_guard lock(stateMutex_);
         held_.fill(false);
+        ResetControllersLocked();
         menuPress_.Reset();
         menuCapture_.Reset();
         justAssigned_ = 0;
@@ -90,6 +96,10 @@ void InputRouter::Detach() noexcept
 {
     textEntryActive_.store(false);
     searchRequested_.store(false);
+    {
+        std::lock_guard lock(stateMutex_);
+        ResetControllersLocked();
+    }
     ClearWheel();
     auto* hwnd = window_.load();
     open_.store(false);
@@ -102,8 +112,8 @@ void InputRouter::Detach() noexcept
         DWORD_PTR ignored{};
         SendMessageTimeoutW(hwnd,kCursorSync,0,0,SMTO_ABORTIFHUNG,
                             200,&ignored);
-        if (oldProc_) SetWindowLongPtrW(hwnd,GWLP_WNDPROC,
-                                        reinterpret_cast<LONG_PTR>(oldProc_));
+        if (auto next = oldProc_.load()) SetWindowLongPtrW(hwnd,GWLP_WNDPROC,
+                                                        reinterpret_cast<LONG_PTR>(next));
     }
     window_.store(nullptr);
     oldProc_ = nullptr;
@@ -138,6 +148,13 @@ void InputRouter::SyncCursorOnWindowThread() noexcept
 void InputRouter::SetRendererReady(bool ready) noexcept
 {
     if (rendererReady_.exchange(ready) == ready) return;
+    if (!ready) {
+        std::lock_guard lock(stateMutex_);
+        ResetControllersLocked();
+        std::lock_guard events(eventMutex_);
+        eventCount_ = 0;
+        inputOverflow_ = true;
+    }
     if (auto* hwnd = window_.load())
         PostMessageW(hwnd, kCursorSync, 0, 0);
 }
@@ -150,7 +167,7 @@ void InputRouter::ArmFirstRun() noexcept
     // caused the setup dialog on EVERY launch despite a saved hotkey.
     // The StateStore is configured in Main() before this callback is armed.
     ReadKeyFromSettings();
-    if (!HasKey()) {
+    if (!HasConfiguredInput() || (!ExperimentalGamepadEnabled() && !HasKey() && KeyboardEnabled())) {
         std::lock_guard lock(stateMutex_);
         OpenRebindLocked();
     }
@@ -158,16 +175,128 @@ void InputRouter::ArmFirstRun() noexcept
 
 void InputRouter::Toggle() noexcept
 {
-    if (!HasKey() || recording_.load()) return;
+    if (!HasConfiguredInput() || recording_.load()) return;
     open_.store(!open_.load());
     if (!open_.load()) { textEntryActive_.store(false); searchRequested_.store(false); }
     if (const auto hwnd = window_.load())
         PostMessageW(hwnd, kCursorSync, 0, 0);
 }
 
+void InputRouter::ResetControllersLocked() noexcept
+{
+    controllerSession_.Reset();
+    controllerSlots_.store(0);
+}
+
+bool InputRouter::OwnsGamepad(unsigned slot) const noexcept
+{
+    return ExperimentalGamepadEnabled() && ControllerOwned(slot, controllerSlots_.load(), WantsCursor());
+}
+
+void InputRouter::UpdateGamepads() noexcept
+{
+    std::lock_guard lock(stateMutex_);
+    if (!ExperimentalGamepadEnabled() || !baseReady_.load() || !rendererReady_.load() || window_.load() != GetForegroundWindow()) {
+        ResetControllersLocked();
+        ImGui_ImplWin32_UpdateGamepad(nullptr, false);
+        return;
+    }
+
+    if (!isolationAttempted_) {
+        isolationAttempted_ = true;
+        if (!InstallGamepadIsolation())
+            RenderBridge::Get().LogWarn("[Input] ARC_GAMEPAD_ISOLATION_UNAVAILABLE game XInputGetState import not intercepted");
+    }
+    const auto now = GetTickCount64();
+    ControllerSamples samples{};
+    for (unsigned i = 0; i < samples.size(); ++i) {
+        XINPUT_GAMEPAD sample{};
+        if (gamepads_.Read(i, now, sample)) samples[i] = sample;
+    }
+    const auto frame = controllerSession_.Update(samples, ControllerBinding(), IsOpen(),
+        IsRecording(), IsModRecording(), now);
+    controllerSlots_.store(frame.available);
+    if (frame.recover) OpenRebindLocked();
+    else if (frame.toggle) Toggle();
+    ImGui_ImplWin32_UpdateGamepad(frame.navigation ? &*frame.navigation : nullptr,
+                                 frame.available && IsOpen());
+}
+
+bool InputRouter::SetKeyboardEnabled(bool enabled) noexcept
+{
+    std::lock_guard lock(stateMutex_);
+    if ((!enabled && !ExperimentalGamepadEnabled()) || !HasKey() || !Store().Update([&](nlohmann::json& doc) {
+        doc["overlay"]["keyboard_shortcut_enabled"] = enabled;
+    })) return false;
+    keyboardEnabled_.store(enabled);
+    menuPress_.Reset();
+    return true;
+}
+
+void InputRouter::StartControllerCapture() noexcept
+{
+    std::lock_guard lock(stateMutex_);
+    if (!ExperimentalGamepadEnabled() || !IsRecording() || !WantsCursor()) return;
+    menuCapture_.Reset();
+    controllerSession_.StartCapture();
+}
+
+void InputRouter::StopControllerCapture() noexcept
+{
+    std::lock_guard lock(stateMutex_);
+    controllerSession_.CancelCapture();
+}
+
+bool InputRouter::IsControllerCapturing() const noexcept
+{
+    std::lock_guard lock(stateMutex_);
+    return controllerSession_.IsCapturing();
+}
+
+ControllerButtons InputRouter::ControllerCandidate() const noexcept
+{
+    std::lock_guard lock(stateMutex_);
+    return controllerSession_.Candidate();
+}
+
+bool InputRouter::SaveControllerCandidate(bool clear) noexcept
+{
+    std::lock_guard lock(stateMutex_);
+    if (!ExperimentalGamepadEnabled() || !IsRecording()) return false;
+    if (!controllerSession_.ConfirmBinding(clear, [](ControllerButtons binding) {
+        return Store().Update([binding](nlohmann::json& doc) {
+            upgrade::SaveControllerShortcut(doc, binding);
+        });
+    })) return false;
+    ReadKeyFromSettings();
+    menuCapture_.Reset();
+    return true;
+}
+
+std::string InputRouter::DescribeController(ControllerButtons buttons)
+{
+    struct Label { ControllerButtons bit; const char* text; };
+    constexpr Label labels[]{
+        {XINPUT_GAMEPAD_LEFT_SHOULDER,"LB"}, {XINPUT_GAMEPAD_RIGHT_SHOULDER,"RB"},
+        {kControllerLT,"LT"}, {kControllerRT,"RT"},
+        {XINPUT_GAMEPAD_LEFT_THUMB,"L3"}, {XINPUT_GAMEPAD_RIGHT_THUMB,"R3"},
+        {XINPUT_GAMEPAD_DPAD_UP,"up"}, {XINPUT_GAMEPAD_DPAD_DOWN,"down"},
+        {XINPUT_GAMEPAD_DPAD_LEFT,"left"}, {XINPUT_GAMEPAD_DPAD_RIGHT,"right"},
+        {XINPUT_GAMEPAD_A,"A"}, {XINPUT_GAMEPAD_B,"B"}, {XINPUT_GAMEPAD_X,"X"}, {XINPUT_GAMEPAD_Y,"Y"},
+        {XINPUT_GAMEPAD_BACK,"view"}, {XINPUT_GAMEPAD_START,"menu"},
+    };
+    std::string result;
+    for (const auto& label : labels) {
+        if (!(buttons & label.bit)) continue;
+        if (!result.empty()) result += " + ";
+        result += Translations().Text(std::string("pad.button.") + label.text, "");
+    }
+    return result;
+}
+
 bool InputRouter::BeginModRebind(std::string modId, std::string settingId) noexcept
 {
-    if (!open_.load() || recording_.load() || modRecording_.load() || !HasKey())
+    if (!open_.load() || recording_.load() || modRecording_.load() || !HasConfiguredInput())
         return false;
     const auto mods = Settings().Snapshot();
     const bool valid = std::any_of(mods.begin(), mods.end(), [&](const auto& mod) {
@@ -208,6 +337,7 @@ void InputRouter::OpenRebindLocked() noexcept
     modCaptureId_.clear();
     modCaptureSetting_.clear();
     menuCapture_.Reset();
+    controllerSession_.CancelCapture();
     menuPress_.Reset();
     recording_.store(true);
     open_.store(true);
@@ -223,7 +353,8 @@ void InputRouter::BeginRebind() noexcept
 void InputRouter::CancelRebind() noexcept
 {
     std::lock_guard lock(stateMutex_);
-    if (!HasKey()) return;
+    if (!HasConfiguredInput()) return;
+    controllerSession_.CancelCapture();
     menuCapture_.Reset();
     menuPress_.Reset();
     recording_.store(false);
@@ -240,6 +371,7 @@ void InputRouter::StartCapture() noexcept
     for (unsigned key=VK_BACK; key<held_.size(); ++key)
         held_[key]=(GetAsyncKeyState(static_cast<int>(key)) & 0x8000)!=0;
     held_[VK_SHIFT]=held_[VK_CONTROL]=held_[VK_MENU]=false;
+    controllerSession_.CancelCapture();
     menuCapture_.Arm();
 }
 
@@ -269,7 +401,8 @@ void InputRouter::Close() noexcept
     modRecording_.store(false);
     modCaptureId_.clear();
     modCaptureSetting_.clear();
-    if (recording_.load() && !HasKey()) return;
+    if (recording_.load() && !HasConfiguredInput()) return;
+    controllerSession_.CancelCapture();
     menuCapture_.Reset();
     menuPress_.Reset();
     closeAfterBinding_=false;
@@ -286,12 +419,13 @@ bool InputRouter::ConfirmCandidate() noexcept
     if (!Store().Update([&](nlohmann::json& data) {
         upgrade::SaveShortcut(data,candidate);
     })) {
-        const auto reason = "m1arc: ARC_SHORTCUT_SAVE_FAILED: " + Store().LastError();
+        const auto reason = "[Input] ARC_SHORTCUT_SAVE_FAILED: " + Store().LastError();
         RenderBridge::Get().LogWarn(reason.c_str());
         return false;
     }
-    const bool close=!HasKey() || closeAfterBinding_;
+    const bool close=!HasConfiguredInput() || closeAfterBinding_;
     shortcut_.store(candidate);
+    keyboardEnabled_.store(true);
     menuCapture_.Reset();
     menuPress_.Reset();
     recording_.store(false);
@@ -331,7 +465,7 @@ void InputRouter::KeyEdge(unsigned code, bool down) noexcept
         return;
     }
     if (recording_.load()) {
-        if (down && CanCapture()) {
+        if (down && CanCapture() && !controllerSession_.IsCapturing()) {
             if (code==VK_ESCAPE) menuCapture_.Reset();
             else menuCapture_.Offer(static_cast<int>(code),mods);
         }
@@ -345,7 +479,7 @@ void InputRouter::KeyEdge(unsigned code, bool down) noexcept
             modCaptureId_.clear();
             modCaptureSetting_.clear();
         } else if (down && Bindable(static_cast<int>(code)) &&
-                   !MatchesMenuShortcut(shortcut_.load(),static_cast<int>(code),0)) {
+                   !MatchesMenuShortcut(KeyboardEnabled() ? shortcut_.load() : 0,static_cast<int>(code),0)) {
             if (Settings().Set(modCaptureId_,modCaptureSetting_,static_cast<int>(code))) {
                 ShowToast(Translations().Text("toast.mod_shortcut_saved","Mod shortcut saved: ") +
                           DescribeKey(static_cast<int>(code)),2.8f,ToastKind::Success);
@@ -369,7 +503,7 @@ void InputRouter::KeyEdge(unsigned code, bool down) noexcept
     }
     if (down && open_.load() && CanCapture() &&
         MatchesMenuShortcut(searchShortcut_.load(),static_cast<int>(code),mods) &&
-        !MatchesMenuShortcut(shortcut_.load(),static_cast<int>(code),mods)) {
+        !MatchesMenuShortcut(KeyboardEnabled() ? shortcut_.load() : 0,static_cast<int>(code),mods)) {
         menuPress_.Reset();
         searchRequested_.store(true);
         return;
@@ -378,7 +512,7 @@ void InputRouter::KeyEdge(unsigned code, bool down) noexcept
     // above retain priority; gameplay bindings are unchanged.
     if (open_.load() && textEntryActive_.load()) { menuPress_.Reset(); return; }
     // Match on press; release modifiers in either order.
-    if (down && MatchesMenuShortcut(shortcut_.load(),static_cast<int>(code),mods)) {
+    if (down && MatchesMenuShortcut(KeyboardEnabled() ? shortcut_.load() : 0,static_cast<int>(code),mods)) {
         menuPress_.Down(shortcut_.load(),static_cast<int>(code),mods);
         return;
     }
@@ -388,7 +522,7 @@ void InputRouter::KeyEdge(unsigned code, bool down) noexcept
     }
     // Dispatch mod shortcuts only on the physical key-down edge, while
     // gameplay owns focus. Leave all OS/game input passing through as before.
-    if (down && baseReady_.load() && HasKey() && !open_.load() &&
+    if (down && baseReady_.load() && HasConfiguredInput() && !open_.load() &&
         window_.load() == GetForegroundWindow() &&
         !(GetKeyState(VK_MENU) & 0x8000) &&
         !(GetKeyState(VK_CONTROL) & 0x8000) &&
@@ -406,27 +540,58 @@ void InputRouter::ClearWheel() noexcept
     legacyWheelY_.exchange(0);
 }
 
-void InputRouter::FlushWheel() noexcept
+void InputRouter::QueueWin32Input(UINT message, WPARAM w, LPARAM l) noexcept
 {
+    std::lock_guard lock(eventMutex_);
+    if (eventCount_ && message == WM_MOUSEMOVE && events_[eventCount_-1].message == WM_MOUSEMOVE)
+        --eventCount_;
+    if (eventCount_ == events_.size()) {
+        eventCount_ = 0;
+        inputOverflow_ = true;
+    }
+    events_[eventCount_++] = {message, w, l};
+}
+
+void InputRouter::FlushWin32Input() noexcept
+{
+    std::array<Win32Event, 512> pending;
+    std::size_t count = 0;
+    bool overflow = false;
+    {
+        std::lock_guard lock(eventMutex_);
+        count = eventCount_;
+        std::copy_n(events_.begin(), count, pending.begin());
+        eventCount_ = 0;
+        overflow = std::exchange(inputOverflow_, false);
+    }
+    auto& io = ImGui::GetIO();
+    if (overflow) { io.ClearEventsQueue(); io.ClearInputKeys(); io.ClearInputMouse(); }
+    const auto hwnd = Window();
+    const bool capture = CanCapture();
+    const bool focused = hwnd && ShouldDraw() && hwnd == GetForegroundWindow();
+    io.AddFocusEvent(focused);
+    if (capture)
+        for (std::size_t i = 0; i < count; ++i)
+            ImGui_ImplWin32_WndProcHandler(hwnd, pending[i].message, pending[i].w, pending[i].l);
+
     // WndProc only accumulates wheel deltas. Submit on the frame thread so
     // NewFrame cannot race a wheel event being appended to ImGui's queue.
     const int rawX=rawWheelX_.exchange(0), rawY=rawWheelY_.exchange(0);
     const int legacyX=legacyWheelX_.exchange(0), legacyY=legacyWheelY_.exchange(0);
-    if (!CanCapture() || !ImGui::GetCurrentContext()) return;
+    if (!capture) return;
     // A physical wheel tick can arrive via both RAWINPUT and legacy Win32.
     const int x=rawX ? rawX : legacyX, y=rawY ? rawY : legacyY;
     if (x || y) ImGui::GetIO().AddMouseWheelEvent(
         -static_cast<float>(x)/WHEEL_DELTA,static_cast<float>(y)/WHEEL_DELTA);
 }
 
-void InputRouter::HandleRawMouse(HWND hwnd, const RAWMOUSE& mouse) noexcept
+void InputRouter::HandleRawMouse(const RAWMOUSE& mouse) noexcept
 {
     if (!CanCapture()) return;
     if (mouse.usButtonFlags & RI_MOUSE_WHEEL)
         rawWheelY_.fetch_add(static_cast<SHORT>(mouse.usButtonData));
     if (mouse.usButtonFlags & RI_MOUSE_HWHEEL)
         rawWheelX_.fetch_add(static_cast<SHORT>(mouse.usButtonData));
-    if (!ImGui::GetCurrentContext()) return;
     struct MouseAction { USHORT flag; UINT event; };
     constexpr MouseAction actions[] = {
         {RI_MOUSE_LEFT_BUTTON_DOWN, WM_LBUTTONDOWN},
@@ -438,7 +603,7 @@ void InputRouter::HandleRawMouse(HWND hwnd, const RAWMOUSE& mouse) noexcept
     };
     for (const auto& action : actions)
         if (mouse.usButtonFlags & action.flag)
-            ImGui_ImplWin32_WndProcHandler(hwnd, action.event, 0, 0);
+            QueueWin32Input(action.event, 0, 0);
 }
 
 void InputRouter::HandleRawInput(HRAWINPUT raw) noexcept
@@ -460,14 +625,12 @@ void InputRouter::HandleRawInput(HRAWINPUT raw) noexcept
         const bool up = key.Message == WM_KEYUP || key.Message == WM_SYSKEYUP;
         if (down || up) {
             KeyEdge(NormalizeKey(key.VKey,key.MakeCode,(key.Flags & RI_KEY_E0)!=0),down);
-            if (CanCapture() && ImGui::GetCurrentContext()) {
-                ImGui_ImplWin32_WndProcHandler(window_.load(),
-                    down ? WM_KEYDOWN : WM_KEYUP,key.VKey,
-                    static_cast<LPARAM>(key.MakeCode << 16));
-            }
+            if (CanCapture())
+                QueueWin32Input(down ? WM_KEYDOWN : WM_KEYUP, key.VKey,
+                                static_cast<LPARAM>(key.MakeCode << 16));
         }
     } else if (value->header.dwType == RIM_TYPEMOUSE) {
-        HandleRawMouse(window_.load(),value->data.mouse);
+        HandleRawMouse(value->data.mouse);
     }
 }
 
@@ -506,7 +669,7 @@ LRESULT CALLBACK InputRouter::WindowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l
 
 LRESULT InputRouter::Process(HWND hwnd, UINT msg, WPARAM w, LPARAM l) noexcept
 {
-    const auto next = oldProc_;
+    const auto next = oldProc_.load();
     if (!next) return DefWindowProcW(hwnd,msg,w,l);
     if (PassThroughOS(msg,w,l))
         return CallWindowProcW(next,hwnd,msg,w,l);
@@ -521,6 +684,7 @@ LRESULT InputRouter::Process(HWND hwnd, UINT msg, WPARAM w, LPARAM l) noexcept
             {
                 std::lock_guard lock(stateMutex_);
                 held_.fill(false);
+                ResetControllersLocked();
                 menuCapture_.Reset();
                 menuPress_.Reset();
                 justAssigned_=0;
@@ -564,8 +728,11 @@ LRESULT InputRouter::Process(HWND hwnd, UINT msg, WPARAM w, LPARAM l) noexcept
             wheel.fetch_add(static_cast<SHORT>(HIWORD(w)));
             return 0;
         }
-        if (ImGui::GetCurrentContext() && msg != WM_INPUT)
-            ImGui_ImplWin32_WndProcHandler(hwnd,msg,w,l);
+        if ((msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) ||
+            (msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || msg == WM_MOUSELEAVE ||
+            msg == WM_NCMOUSEMOVE || msg == WM_NCMOUSELEAVE || msg == WM_INPUTLANGCHANGE ||
+            msg == WM_DISPLAYCHANGE)
+            QueueWin32Input(msg,w,l);
         if (msg == WM_INPUT ||
             (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) ||
             (msg >= WM_KEYFIRST && msg <= WM_KEYLAST))

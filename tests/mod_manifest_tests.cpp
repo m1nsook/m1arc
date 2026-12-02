@@ -244,14 +244,16 @@ int main() {
     // Version floor tracks the released framework, not the historical baseline.
     const auto versionRoot=root/"version";
     Make(versionRoot,"current.mod","current.mod","1.0.0",M1ARC_BUILD_VERSION);
+    Make(versionRoot,"previous.mod","previous.mod","1.0.0","1.1.0");
     Make(versionRoot,"future.mod","future.mod","1.0.0","99.0.0");
     m1arc::StateStore versionStore;
     versionStore.Configure(versionRoot/"state.json");
     m1arc::Registry versionRegistry(versionStore);
     const auto versionReport=m1arc::LoadManifests(versionRoot,versionRegistry);
-    REQUIRE(versionReport.registered==1);
+    REQUIRE(versionReport.registered==2);
     REQUIRE(versionReport.rejected==1);
     REQUIRE(versionRegistry.Get("current.mod","enabled").value()==true);
+    REQUIRE(versionRegistry.Get("previous.mod","enabled").value()==true);
 
     fs::remove_all(root,ec);
     std::cout<<"M1 Arc manifest discovery tests passed\n";

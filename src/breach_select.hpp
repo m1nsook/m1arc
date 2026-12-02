@@ -10,7 +10,7 @@ namespace m1arc::breach {
 // both paths still require a supported game build and a safe input context.
 void Initialize() noexcept;
 bool Available() noexcept;
-// Human-readable idle status logged once at plugin startup; never initiates input.
+// Human-readable optional bridge status; never initiates input.
 const char* StatusMessage() noexcept;
 void RegisterNative() noexcept;
 

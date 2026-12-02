@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "toast_queue.hpp"
 #include "fonts.hpp"
 #include "upgrade.hpp"
 #include "nexus_icon.hpp"
@@ -20,6 +21,7 @@
 #include "state.hpp"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <algorithm>
 #include <array>
 #include <optional>
@@ -91,12 +93,6 @@ ThemeState& Theme() {
     return state;
 }
 
-struct Toast {
-    std::string text;
-    float elapsed  = 0.f;
-    float duration = 3.2f;
-    ToastKind kind = ToastKind::Info;
-};
 std::mutex& ToastMutex() { static std::mutex mutex; return mutex; }
 std::deque<Toast>& ToastQueue() {
     static std::deque<Toast> queue;
@@ -175,7 +171,7 @@ void ApplyTheme(const Palette& p) {
     c[ImGuiCol_ScrollbarGrab] = p.ink;
     c[ImGuiCol_ScrollbarGrabHovered] = p.amber;
     c[ImGuiCol_ScrollbarGrabActive] = p.amber;
-    c[ImGuiCol_NavHighlight] = p.amber;
+    c[ImGuiCol_NavHighlight] = dark ? ImVec4(1.f,.82f,.35f,1.f) : ImVec4(.58f,.26f,.03f,1.f);
     // Tooltips use the correct foreground even after colored header text.
     c[ImGuiCol_PlotHistogram] = p.amber;
 }
@@ -314,6 +310,7 @@ void RequestAction(const ModView& mod,const std::string& id,const std::string& l
 }
 
 bool& LogsMode() { static bool value=false; return value; }
+bool& CloseAfterGamepadRelease() { static bool value=false; return value; }
 std::string& PendingLogClear() { static std::string value; return value; }
 
 void DrawHeader(const Palette& p, const std::vector<ModView>& mods, bool& refreshRequested,bool& searchRequested) {
@@ -325,8 +322,12 @@ void DrawHeader(const Palette& p, const std::vector<ModView>& mods, bool& refres
     const std::string status = std::to_string(
         std::count_if(mods.begin(), mods.end(), Enabled)) +
         "/" + std::to_string(mods.size()) + " " + Tr("ui.online", "ONLINE");
+    const std::string controllerLabel = input.ExperimentalGamepadEnabled() ?
+        InputRouter::DescribeController(input.ControllerBinding()) : std::string{};
+    const std::string shortcutLabel = input.HasKey() && input.KeyboardEnabled() ? input.KeyLabel() :
+        !controllerLabel.empty() ? controllerLabel : Tr("ui.hotkey.unbound","Not assigned");
     const std::string keyText =
-        (fonts::HasIcons() ? ARC_ICON_KEY "  |  " : "KEY  |  ") + input.KeyLabel() + "##arc-bind";
+        (fonts::HasIcons() ? ARC_ICON_KEY "  |  " : "") + shortcutLabel + "###arc-bind";
     const std::string closeLabel = (fonts::HasIcons() ? std::string(ARC_ICON_CLOSE) + " " : "") +
         Tr("ui.close", "CLOSE") + "##arc";
     const float themeWidth = 38.f;
@@ -353,7 +354,7 @@ void DrawHeader(const Palette& p, const std::vector<ModView>& mods, bool& refres
     const float actionsWidth = themeWidth + 10.f + shortcutWidth + 10.f + refreshWidth+10.f+searchWidth;
     const std::string modeLabel=std::string(fonts::HasIcons() ?
         (LogsMode() ? ARC_ICON_SLIDERS : ARC_ICON_LOGS) :
-        (LogsMode() ? Tr("ui.logs_settings","Settings").c_str() : Tr("ui.logs_title","Logs").c_str()))+"##arc-mode";
+        (LogsMode() ? Tr("ui.logs_settings","Settings").c_str() : Tr("ui.logs_title","Logs").c_str()))+"###arc-mode";
     const float modeWidth=fonts::HasIcons() ? 38.f : std::max(62.f,ImGui::CalcTextSize(modeLabel.c_str()).x+20.f);
     const float rightWidth = modeWidth + 10.f + statusWidth + 16.f + closeWidth;
     const bool secondRow = brandWidth + actionsWidth + rightWidth + 46.f > width;
@@ -398,7 +399,7 @@ void DrawHeader(const Palette& p, const std::vector<ModView>& mods, bool& refres
     const float buttonsY = secondRow ? 56.f : 10.f;
     const float themeX = secondRow ? 16.f : brandEnd+24.f;
     const std::string themeLabel = std::string(fonts::HasIcons() ?
-        (Theme().dark ? ARC_ICON_SUN : ARC_ICON_MOON) : (Theme().dark ? "L" : "D")) + "##arc-theme";
+        (Theme().dark ? ARC_ICON_SUN : ARC_ICON_MOON) : (Theme().dark ? "L" : "D")) + "###arc-theme";
     if (action(themeLabel.c_str(),themeX,buttonsY,themeWidth))
         ToggleTheme();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
@@ -411,8 +412,8 @@ void DrawHeader(const Palette& p, const std::vector<ModView>& mods, bool& refres
         input.BeginRebind();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
         ShowTooltip(Tr("ui.shortcut_help", "Change M1 Arc's menu shortcut"),
-                    input.KeyLabel() + "\n" +
-                    Tr("ui.rebind_recovery", "Recovery: Ctrl + Shift + F11"),p);
+                    shortcutLabel + "\n" + Tr("ui.rebind_recovery", "Recovery: Ctrl + Shift + F11") +
+                    "\n" + Tr("pad.recovery",""),p);
 
     const float refreshX=shortcutX+shortcutWidth+10.f;
     ImGui::BeginDisabled(input.IsRecording() || input.IsModRecording());
@@ -443,8 +444,18 @@ void DrawHeader(const Palette& p, const std::vector<ModView>& mods, bool& refres
                                  Tr("ui.logs_switch_help","View diagnostic logs for the selected mod."),p);
     ImGui::SetCursorScreenPos(ImVec2(origin.x+statusX,origin.y+rightY+8.f));
     ImGui::TextUnformatted(status.c_str());
-    if (action(closeLabel.c_str(),closeX,rightY,closeWidth))
+    auto& closeWhenReleased = CloseAfterGamepadRelease();
+    const bool gamepadConfirmDown = ImGui::IsKeyDown(ImGuiKey_GamepadFaceDown);
+    if (action(closeLabel.c_str(),closeX,rightY,closeWidth)) {
+        const auto source = ImGui::GetCurrentContext()->NavInputSource;
+        if (source == ImGuiInputSource_Gamepad && gamepadConfirmDown) closeWhenReleased = true;
+        else input.Close();
+    }
+    // Keep ownership until the gamepad button used to close has been released.
+    if (closeWhenReleased && !gamepadConfirmDown) {
+        closeWhenReleased = false;
         input.Close();
+    }
     ImGui::PopStyleColor();
     ImGui::SetCursorScreenPos(ImVec2(origin.x,origin.y+height));
 }
@@ -532,7 +543,7 @@ void DrawToasts(ImGuiViewport* viewport, const ImVec2& panelPos,
     // Prefer a floating card below the panel (user reference). If the
     // viewport is short, keep it visible rather than rendering offscreen.
     const float width = std::min(680.f, std::max(1.f, viewport->Size.x - 36.f));
-    const std::string statusLabel = Tr(labelKey, label);
+    const std::string statusLabel = ToastStatusLabel(Tr(labelKey, label), toast);
     ImFont* statusFont=fonts::label ? fonts::label : ImGui::GetFont();
     ImFont* messageFont=fonts::body ? fonts::body : ImGui::GetFont();
     const float statusSize=14.f;
@@ -802,7 +813,7 @@ void DrawChoice(const ModView& mod,const SettingView& setting,const Palette& p,f
     // The center is a functional next-choice button, not a fake display.
     const std::string display = Translations().Choice(mod.id, setting.id, value);
     const std::string clipped=FitLabel(display,std::max(15.f,width-92.f));
-    if (ImGui::Button((clipped+"##current").c_str(),
+    if (ImGui::Button((clipped+"###current").c_str(),
                       ImVec2(std::max(16.f,width-64.f),32.f)))
         (void)SetFromUI(mod,setting,setting.choices[(index+1)%count]);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
@@ -916,7 +927,7 @@ void DrawSetting(const ModView& mod,const SettingView& setting,
             : key == 0 ? Tr("ui.hotkey.unbound", "Not assigned")
                        : InputRouter::DescribeKey(key);
         const float keyWidth = std::max(65.f, controls - 78.f);
-        if (ImGui::Button((FitLabel(display,keyWidth-18.f)+"##mod-key").c_str(),
+        if (ImGui::Button((FitLabel(display,keyWidth-18.f)+"###mod-key").c_str(),
                           ImVec2(keyWidth,32.f)) && !capturing)
             if (!input.BeginModRebind(mod.id, setting.id))
                 ShowToast(Tr("toast.capture_failed","Could not start shortcut capture"),3.2f,ToastKind::Warning);
@@ -926,7 +937,7 @@ void DrawSetting(const ModView& mod,const SettingView& setting,
         ImGui::SameLine(0.f,8.f);
         const std::string auxiliary = capturing
             ? Tr("ui.cancel", "Cancel") : Tr("ui.hotkey.clear", "Clear");
-        if (ImGui::Button((auxiliary+"##mod-key-clear").c_str(),
+        if (ImGui::Button((auxiliary+"###mod-key-clear").c_str(),
                           ImVec2(std::max(40.f,controls-keyWidth-8.f),32.f))) {
             if (capturing) input.CancelModRebind();
             else (void)SetFromUI(mod,setting,0);
@@ -1251,7 +1262,7 @@ bool DrawModTabs(const Palette& p,const ModView& mod,std::string& tab) {
     if (mod.tabs.empty()) return false;
     bool changed=false;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,ImVec2(0,0));
-    ImGui::BeginChild("##mod-tabs",ImVec2(0,48.f),ImGuiChildFlags_None,
+    ImGui::BeginChild("##mod-tabs",ImVec2(0,48.f),ImGuiChildFlags_NavFlattened,
         ImGuiWindowFlags_HorizontalScrollbar|ImGuiWindowFlags_NoScrollWithMouse);
     for (std::size_t i=0;i<mod.tabs.size();++i) {
         const auto& item=mod.tabs[i];
@@ -1274,7 +1285,7 @@ bool DrawModTabs(const Palette& p,const ModView& mod,std::string& tab) {
 }
 void DrawDetail(const Palette& p, const std::vector<ModView>& mods,
                 float width, float height) {
-    ImGui::BeginChild("##arc-detail",ImVec2(width,height),ImGuiChildFlags_None,
+    ImGui::BeginChild("##arc-detail",ImVec2(width,height),ImGuiChildFlags_NavFlattened,
                       ImGuiWindowFlags_NoScrollbar);
     auto& current = SelectedMod();
     const auto it = std::find_if(mods.begin(),mods.end(),
@@ -1286,7 +1297,7 @@ void DrawDetail(const Palette& p, const std::vector<ModView>& mods,
     ImGui::SetCursorPos(ImVec2(pad,16.f));
     ImGui::BeginChild("##settings-scroll",
                       ImVec2(interior,std::max(20.f,height-footerHeight-32.f)),
-                      ImGuiChildFlags_None,0); // native scrollbar appears when content overflows
+                      ImGuiChildFlags_NavFlattened,0); // native scrollbar appears when content overflows
     // Keep 10px of top breathing room without indenting only the first
     // setting: ImGui advances subsequent rows back to the child's x=0.
     ImGui::SetCursorPosY(10.f);
@@ -1683,6 +1694,7 @@ void DrawLogs(const Palette& p,const std::vector<ModView>& mods,float width,floa
     ImGui::SetNextWindowSize(ImVec2(modalWidth,0.f),ImGuiCond_Always);
     if (ImGui::BeginPopupModal("##log-entry",nullptr,ImGuiWindowFlags_NoTitleBar|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoSavedSettings)) {
         ModalTitle(p,Tr("ui.logs_entry","LOG ENTRY"),true);
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false)) ImGui::CloseCurrentPopup();
         if (view.inspected) {
             const auto& entry=*view.inspected;
             ImGui::TextColored(LogColor(entry.level,p),"%s",LogLevelName(entry.level));
@@ -1712,7 +1724,8 @@ void DrawLogs(const Palette& p,const std::vector<ModView>& mods,float width,floa
         ModalTitle(p,Tr("ui.logs_confirm","Confirm clear"),false);
         ImGui::TextWrapped("%s",Tr("ui.logs_clear_help","Clear all current-session logs for this mod? This also clears the paused view.").c_str());
         const float bw=std::max(1.f,(ImGui::GetContentRegionAvail().x-8.f)*.5f);
-        if (ImGui::Button(Tr("ui.cancel","Cancel").c_str(),ImVec2(bw,34.f))) {
+        if (ImGui::Button(Tr("ui.cancel","Cancel").c_str(),ImVec2(bw,34.f)) ||
+            ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false)) {
             confirmation.clear(); ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
@@ -1732,16 +1745,16 @@ void DrawLogs(const Palette& p,const std::vector<ModView>& mods,float width,floa
 
 void DrawRebindModal(const Palette& p) {
     auto& input = InputRouter::Get();
-    if (input.IsRecording()) ImGui::OpenPopup("M1 ARC - CHOOSE MENU KEY");
+    constexpr const char* popup = "##m1arc-shortcut";
+    if (input.IsRecording() && !ImGui::IsPopupOpen(popup)) ImGui::OpenPopup(popup);
     const float width=std::max(160.f,std::min(460.f,ImGui::GetMainViewport()->Size.x-36.f));
     ImGui::SetNextWindowSize(ImVec2(width,0),ImGuiCond_Always);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(22.f,20.f));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,ImVec2(8.f,9.f));
     ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_Text));
-    if (ImGui::BeginPopupModal("M1 ARC - CHOOSE MENU KEY",nullptr,
-                              ImGuiWindowFlags_AlwaysAutoResize |
-                              ImGuiWindowFlags_NoTitleBar |
-                              ImGuiWindowFlags_NoNavInputs)) {
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(.5f,.5f));
+    if (ImGui::BeginPopupModal(popup,nullptr,
+                              ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
         ModalTitle(p,Tr("ui.rebind_heading","M1 ARC  //  MENU SHORTCUT"),false);
         const auto upgradeDoc=nlohmann::json::parse(Store().Snapshot(),nullptr,false);
         if (upgrade::NeedsShortcut(upgradeDoc))
@@ -1755,6 +1768,7 @@ void DrawRebindModal(const Palette& p) {
         ImGui::PopStyleColor();
         if (fonts::caption) ImGui::PopFont();
         ImGui::Spacing();
+        ImGui::SeparatorText(Tr("pad.keyboard","").c_str());
         const bool capturing=input.IsCapturing();
         const bool candidate=input.HasCandidate();
         const std::string label=candidate ? input.CandidateLabel() :
@@ -1794,31 +1808,74 @@ void DrawRebindModal(const Palette& p) {
         ImGui::TextDisabled("%s",Tr("ui.rebind_recovery","Recovery: Ctrl + Shift + F11").c_str());
         if (fonts::caption) ImGui::PopFont();
         ImGui::Separator();
-        // The keys being recorded must not also activate Capture or Save via ImGui navigation.
-        ImGui::PushItemFlag(ImGuiItemFlags_NoNav,true);
+        const bool padCapturing = input.IsControllerCapturing();
+        const auto padCandidate = input.ControllerCandidate();
+        const auto padBinding = input.ControllerBinding();
+        const auto saveFailed = [&] {
+            ShowToast(Tr("ui.rebind_failed","Shortcut could not be saved"),3.2f,ToastKind::Error);
+        };
         const float buttonWidth=std::max(40.f,(ImGui::GetContentRegionAvail().x-16.f)/3.f);
-        if (ImGui::Button(Tr("ui.rebind_capture","Capture").c_str(),ImVec2(buttonWidth,34.f)))
+        ImGui::PushItemFlag(ImGuiItemFlags_NoNav, capturing);
+        if (ImGui::Button((Tr("ui.rebind_capture","Capture")+"##key").c_str(),ImVec2(buttonWidth,34.f)))
             input.StartCapture();
         ImGui::SameLine();
         ImGui::BeginDisabled(!candidate);
-        ImGui::PushStyleColor(ImGuiCol_Button,candidate ? p.amber : p.fill);
-        ImGui::PushStyleColor(ImGuiCol_Text,candidate ? ImVec4(.10f,.11f,.09f,1.f) : p.muted);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(.98f,.76f,.28f,1.f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive,ImVec4(.84f,.59f,.08f,1.f));
-        if (ImGui::Button(Tr("ui.rebind_save","Save").c_str(),ImVec2(buttonWidth,34.f))) {
+        if (ImGui::Button((Tr("ui.rebind_save","Save")+"##key").c_str(),ImVec2(buttonWidth,34.f))) {
             if (input.ConfirmCandidate())
                 ShowToast(Tr("toast.shortcut_saved","Menu shortcut saved: ") + input.KeyLabel(),3.2f,ToastKind::Success);
-            else
-                ShowToast(Tr("ui.rebind_failed","Shortcut could not be saved"),3.2f,ToastKind::Error);
+            else saveFailed();
         }
-        ImGui::PopStyleColor(4);
         ImGui::EndDisabled();
-        if (input.HasKey()) {
+        if (input.HasKey() && input.ExperimentalGamepadEnabled()) {
             ImGui::SameLine();
-            if (ImGui::Button(Tr("ui.cancel","Cancel").c_str(),ImVec2(buttonWidth,34.f)))
-                input.CancelRebind();
+            const auto enabled = input.KeyboardEnabled();
+            if (ImGui::Button((Tr(enabled ? "pad.disable_key" : "pad.enable_key","")+"##key").c_str(),
+                              ImVec2(buttonWidth,34.f)) && !input.SetKeyboardEnabled(!enabled)) saveFailed();
         }
         ImGui::PopItemFlag();
+
+        if (input.IsRecording() && input.ExperimentalGamepadEnabled()) {
+            ImGui::Spacing();
+            ImGui::TextDisabled("%s", Tr("pad.experimental","Experimental Gamepad Support").c_str());
+            ImGui::TextWrapped("%s", Tr("pad.experimental_help","").c_str());
+            ImGui::SeparatorText(Tr("pad.controller","").c_str());
+            const auto chord = padCandidate ? padCandidate : padBinding;
+            const auto padLabel = padCapturing ? Tr("pad.listening","") :
+                chord ? InputRouter::DescribeController(chord) : Tr("ui.hotkey.unbound","Not assigned");
+            ImGui::TextWrapped("%s", padLabel.c_str());
+            const bool needsModifier = padCandidate && !ValidControllerShortcut(padCandidate);
+            ImGui::TextWrapped("%s", Tr(needsModifier ? "pad.needs_modifier" : "pad.instructions","").c_str());
+            ImGui::TextWrapped("%s", Tr("pad.recovery","").c_str());
+            ImGui::BeginDisabled(padCapturing);
+            if (ImGui::Button((Tr("ui.rebind_capture","Capture")+"##pad").c_str(),ImVec2(buttonWidth,34.f)))
+                input.StartControllerCapture();
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!ValidControllerShortcut(padCandidate));
+            if (ImGui::Button((Tr("ui.rebind_save","Save")+"##pad").c_str(),ImVec2(buttonWidth,34.f))) {
+                if (input.SaveControllerCandidate())
+                    ShowToast(Tr("pad.saved","") + InputRouter::DescribeController(input.ControllerBinding()),
+                              3.2f,ToastKind::Success);
+                else saveFailed();
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            const bool discard = padCapturing || padCandidate;
+            ImGui::BeginDisabled(!discard && !padBinding);
+            if (ImGui::Button(Tr(discard ? "ui.cancel" : "ui.hotkey.clear",
+                                 discard ? "Cancel" : "Clear").c_str(),ImVec2(buttonWidth,34.f))) {
+                if (discard) input.StopControllerCapture();
+                else if (!input.SaveControllerCandidate(true)) saveFailed();
+            }
+            ImGui::EndDisabled();
+        }
+        if (input.IsRecording() && input.HasConfiguredInput()) {
+                const bool back = ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false);
+                if (ImGui::Button(Tr("pad.done","").c_str(),ImVec2(-1.f,34.f)) || back) {
+                    if (back && padCandidate) input.StopControllerCapture();
+                    else input.CancelRebind();
+                }
+        }
         if (!input.IsRecording()) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
@@ -1828,7 +1885,7 @@ void DrawRebindModal(const Palette& p) {
 
 void DrawWelcome(const Palette& p) {
     auto& input=InputRouter::Get();
-    if (!input.IsOpen() || input.IsRecording() || !input.HasKey()) return;
+    if (!input.IsOpen() || input.IsRecording() || !input.HasConfiguredInput()) return;
     // Read the durable state once per frame only while the welcome is pending.
     static bool dismissedThisSession=false;
     if (dismissedThisSession) return;
@@ -1854,7 +1911,7 @@ void DrawWelcome(const Palette& p) {
             from.empty() ? "Thank you for choosing M1 Arc!" :
                 "Thank you for updating M1 Arc! Your existing mod settings have been preserved.").c_str());
         if (fonts::caption) ImGui::PushFont(fonts::caption);
-        ImGui::TextWrapped("%s",Tr("ui.welcome_discussion","Share feedback, report issues or join the discussion on Nexus Mods.").c_str());
+        ImGui::TextWrapped("%s",Tr("ui.welcome_discussion","Share feedback on Nexus Mods or join the official Discord for support, issue reports and development feedback.").c_str());
         if (fonts::caption) ImGui::PopFont();
         ImGui::Spacing();
         const std::string discussion=Tr("ui.welcome_nexus","Join discussion on Nexus Mods");
@@ -1876,11 +1933,17 @@ void DrawWelcome(const Palette& p) {
             if (reinterpret_cast<INT_PTR>(result)<=32)
                 ShowToast(Tr("toast.welcome_link_failed","Could not open Nexus Mods"),3.2f,ToastKind::Error);
         }
+        const std::string discord=Tr("ui.welcome_discord","Join Discord for support");
+        const std::string discordButton=(fonts::HasIcons() ? std::string(ARC_ICON_DISCORD "  ") : std::string())+
+            discord+"###welcome-discord";
+        if (ImGui::Button(discordButton.c_str(),ImVec2(-1.f,36.f)))
+            OpenOfficialLink("https://discord.gg/mAYhepremH");
         ImGui::PushStyleColor(ImGuiCol_Button,p.amber);
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(.98f,.76f,.28f,1.f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive,ImVec4(.84f,.59f,.08f,1.f));
         ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(.10f,.11f,.09f,1.f));
-        if (ImGui::Button(Tr("ui.welcome_continue","Continue").c_str(),ImVec2(-1.f,36.f))) {
+        if (ImGui::Button(Tr("ui.welcome_continue","Continue").c_str(),ImVec2(-1.f,36.f)) ||
+            ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false)) {
             if (!upgrade::Acknowledge(Store()))
                 ShowToast(Tr("toast.welcome_save_failed","Could not save update acknowledgement; it may appear next launch."),4.f,ToastKind::Warning);
             dismissedThisSession=true;
@@ -1898,11 +1961,7 @@ void ShowToast(std::string message, float seconds, ToastKind kind) {
     if (message.empty()) return;
     std::lock_guard lock(ToastMutex());
     auto& queue = ToastQueue();
-    if (std::any_of(queue.begin(),queue.end(),[&](const Toast& toast) {
-            return toast.kind==kind && toast.text==message;
-        })) return;
-    queue.push_back({std::move(message), 0.f, std::max(0.6f, seconds), kind});
-    while (queue.size() > 4) queue.pop_front(); // bounded backlog
+    EnqueueToast(queue, std::move(message), seconds, kind);
 }
 
 // Quick Search is native and offline: every result is a navigation target
@@ -1942,12 +2001,14 @@ void DrawQuickSearch(const Palette& p,const std::vector<ModView>& mods,const std
         input.SetTextEntryActive(true);
         const bool appearing=ImGui::IsWindowAppearing();
         if (fonts::HasIcons()) { ImGui::TextUnformatted(ARC_ICON_SEARCH); ImGui::SameLine(); }
-        if (appearing || requested) ImGui::SetKeyboardFocusHere();
+        if ((appearing || requested) && ImGui::GetCurrentContext()->NavInputSource != ImGuiInputSource_Gamepad)
+            ImGui::SetKeyboardFocusHere();
         ImGui::SetNextItemWidth(std::max(30.f,ImGui::GetContentRegionAvail().x-52.f));
         if (ImGui::InputTextWithHint("##quick-query",Tr("ui.search_hint","Search mods, tabs, groups, settings and commands...").c_str(),
             query.data(),query.size())) selected=0;
         ImGui::SameLine();
-        bool dismiss=ImGui::Button("ESC",ImVec2(44.f,0.f)) || ImGui::IsKeyPressed(ImGuiKey_Escape,false);
+        bool dismiss=ImGui::Button("ESC",ImVec2(44.f,0.f)) || ImGui::IsKeyPressed(ImGuiKey_Escape,false) ||
+            ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false);
         const auto revision=Store().Revision();
         const auto locale=Translations().Current();
         const bool rebuild=appearing || !wasOpen || revision!=indexedRevision || mods.size()!=indexedMods || locale!=indexedLocale;
@@ -2024,7 +2085,7 @@ void DrawQuickSearch(const Palette& p,const std::vector<ModView>& mods,const std
         selected=std::clamp(selected,0,std::max(0,static_cast<int>(entries.size())-1));
         int activate=(!entries.empty() && ImGui::IsKeyPressed(ImGuiKey_Enter,false))?selected:-1;
         ImGui::Separator();
-        ImGui::BeginChild("##quick-results",ImVec2(0,std::max(45.f,ImGui::GetContentRegionAvail().y-72.f)),ImGuiChildFlags_None);
+        ImGui::BeginChild("##quick-results",ImVec2(0,std::max(45.f,ImGui::GetContentRegionAvail().y-72.f)),ImGuiChildFlags_NavFlattened);
         if(entries.empty()) ImGui::TextDisabled("%s",Tr("ui.search_empty","No results found").c_str());
         for(int i=0;i<static_cast<int>(entries.size());++i) {
             const auto& item=entries[i];
@@ -2034,6 +2095,8 @@ void DrawQuickSearch(const Palette& p,const std::vector<ModView>& mods,const std
             if(ImGui::Selectable("##result",selected==i,0,ImVec2(w,48.f))) activate=i;
             if (item.disabled && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
                 ShowTooltip(item.name,Tr("ui.disabled_by","Disabled by: ")+item.reason,p);
+            if (ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavInputSource == ImGuiInputSource_Gamepad)
+                selected=i;
             if((up||down) && selected==i) ImGui::SetScrollHereY(.5f);
             auto* d=ImGui::GetWindowDrawList();
             d->PushClipRect(a,ImVec2(a.x+w,a.y+48.f),true);
@@ -2096,6 +2159,7 @@ void DrawQuickSearch(const Palette& p,const std::vector<ModView>& mods,const std
 void DrawArcUI() {
     auto& input = InputRouter::Get();
     if (!input.IsOpen()) {
+        CloseAfterGamepadRelease() = false;
         input.SetTextEntryActive(false);
         // First-run/recovery Save closes the panel; feedback must still be visible.
         auto* viewport=ImGui::GetMainViewport();
