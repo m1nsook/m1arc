@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bit>
 #include <cstdint>
 
 namespace m1arc {
@@ -11,12 +12,15 @@ constexpr ControllerButtons kControllerDigital = 0xF3FF;
 constexpr ControllerButtons kControllerLT = 1u << 16;
 constexpr ControllerButtons kControllerRT = 1u << 17;
 constexpr ControllerButtons kControllerAllowed = kControllerDigital | kControllerLT | kControllerRT;
+constexpr ControllerButtons kControllerConfirm = 0x1000; // A
+constexpr ControllerButtons kControllerCancel = 0x2000; // B
 constexpr ControllerButtons kControllerRecovery = 0x0010 | 0x0020; // Menu + View
 constexpr std::uint64_t kControllerRecoveryMs = 2000;
 
 constexpr bool ValidControllerShortcut(ControllerButtons buttons) noexcept
 {
-    return buttons && !(buttons & ~kControllerAllowed) &&
+    return buttons && buttons != kControllerConfirm && buttons != kControllerCancel &&
+           !(buttons & ~kControllerAllowed) &&
            (buttons & kControllerRecovery) != kControllerRecovery;
 }
 
@@ -79,8 +83,7 @@ public:
         if (!(ready_ & bit)) return;
         if (source_ == kNoSlot && buttons) source_ = slot;
         if (source_ != slot) return;
-        constexpr ControllerButtons cancelButton = 0x2000; // B
-        if (buttons == cancelButton && peak_ == cancelButton && now - started_ >= 1000) {
+        if (buttons == kControllerCancel && peak_ == kControllerCancel && now - started_ >= 1000) {
             Reset();
             return;
         }
@@ -90,7 +93,7 @@ public:
             peak_ = 0;
             return;
         }
-        if (buttons && (buttons & peak_) != buttons) {
+        if (std::popcount(buttons) > std::popcount(peak_)) {
             peak_ = buttons;
             started_ = now;
         }

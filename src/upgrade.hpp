@@ -55,9 +55,10 @@ inline ControllerButtons SavedControllerShortcut(const json& doc) {
     const auto overlay=doc.find("overlay");
     if (overlay==doc.end() || !overlay->is_object()) return 0;
     const auto value=overlay->find("controller_shortcut");
-    if (value==overlay->end() || !value->is_number_integer() ||
-        *value<0 || *value>kControllerAllowed) return 0;
-    const auto buttons=value->get<ControllerButtons>();
+    if (value==overlay->end() || !value->is_number_integer()) return 0;
+    const auto stored = value->get<std::uint64_t>();
+    if (stored > kControllerAllowed) return 0;
+    const auto buttons = static_cast<ControllerButtons>(stored);
     return ValidControllerShortcut(buttons) ? buttons : 0;
 }
 inline bool ControllerShortcutConfigured(const json& doc) {

@@ -1,6 +1,7 @@
 {
   "name": "한국어",
   "strings": {
+    "pad.needs_modifier": "단축키에 A 또는 B를 사용하려면 다른 버튼을 하나 더 추가하세요.",
     "pad.keyboard": "키보드 단축키",
     "pad.controller": "컨트롤러 단축키",
     "pad.disable_key": "끄기",

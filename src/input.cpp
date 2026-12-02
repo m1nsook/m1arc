@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cstring>
 #include <cstdlib>
+#include <utility>
 #include <vector>
 
 namespace m1arc {
@@ -111,8 +112,8 @@ void InputRouter::Detach() noexcept
         DWORD_PTR ignored{};
         SendMessageTimeoutW(hwnd,kCursorSync,0,0,SMTO_ABORTIFHUNG,
                             200,&ignored);
-        if (oldProc_) SetWindowLongPtrW(hwnd,GWLP_WNDPROC,
-                                        reinterpret_cast<LONG_PTR>(oldProc_));
+        if (auto next = oldProc_.load()) SetWindowLongPtrW(hwnd,GWLP_WNDPROC,
+                                                        reinterpret_cast<LONG_PTR>(next));
     }
     window_.store(nullptr);
     oldProc_ = nullptr;
@@ -150,6 +151,9 @@ void InputRouter::SetRendererReady(bool ready) noexcept
     if (!ready) {
         std::lock_guard lock(stateMutex_);
         ResetControllersLocked();
+        std::lock_guard events(eventMutex_);
+        eventCount_ = 0;
+        inputOverflow_ = true;
     }
     if (auto* hwnd = window_.load())
         PostMessageW(hwnd, kCursorSync, 0, 0);
@@ -229,6 +233,20 @@ void InputRouter::UpdateGamepads() noexcept
         toggle |= press.toggle;
         recover |= press.recover;
         suppressed[i] = press.suppressNavigation;
+        // A/B can be a chord prefix or an ordinary UI press. Deliver an
+        // ordinary press on release, after we know no shortcut consumed it.
+        const WORD chordFaces = static_cast<WORD>(ControllerBinding() &
+                                                  (kControllerConfirm | kControllerCancel));
+        const WORD heldFaces = pad.wButtons & chordFaces;
+        const bool waitForChord = wasOpen && !IsRecording() && buttons &&
+                                  !(buttons & ~ControllerBinding()) && heldFaces;
+        if (press.suppressNavigation || !wasOpen || IsRecording()) slot.deferredFace = 0;
+        else if (waitForChord) slot.deferredFace |= heldFaces;
+        if (waitForChord) pad.wButtons &= ~heldFaces;
+        else if (!buttons && slot.deferredFace) {
+            pad.wButtons |= slot.deferredFace;
+            slot.deferredFace = 0;
+        }
         const bool moved = std::abs(static_cast<int>(pad.sThumbLX)) > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE ||
                            std::abs(static_cast<int>(pad.sThumbLY)) > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE;
         if ((buttons != slot.buttons || moved) && (active == XUSER_MAX_COUNT || i == navigationSlot_))
@@ -320,7 +338,7 @@ std::string InputRouter::DescribeController(ControllerButtons buttons)
     for (const auto& label : labels) {
         if (!(buttons & label.bit)) continue;
         if (!result.empty()) result += " + ";
-        result += Translations().Text(std::string("pad.button.") + label.text, label.text);
+        result += Translations().Text(std::string("pad.button.") + label.text, "");
     }
     return result;
 }
@@ -571,27 +589,58 @@ void InputRouter::ClearWheel() noexcept
     legacyWheelY_.exchange(0);
 }
 
-void InputRouter::FlushWheel() noexcept
+void InputRouter::QueueWin32Input(UINT message, WPARAM w, LPARAM l) noexcept
 {
+    std::lock_guard lock(eventMutex_);
+    if (eventCount_ && message == WM_MOUSEMOVE && events_[eventCount_-1].message == WM_MOUSEMOVE)
+        --eventCount_;
+    if (eventCount_ == events_.size()) {
+        eventCount_ = 0;
+        inputOverflow_ = true;
+    }
+    events_[eventCount_++] = {message, w, l};
+}
+
+void InputRouter::FlushWin32Input() noexcept
+{
+    std::array<Win32Event, 512> pending;
+    std::size_t count = 0;
+    bool overflow = false;
+    {
+        std::lock_guard lock(eventMutex_);
+        count = eventCount_;
+        std::copy_n(events_.begin(), count, pending.begin());
+        eventCount_ = 0;
+        overflow = std::exchange(inputOverflow_, false);
+    }
+    auto& io = ImGui::GetIO();
+    if (overflow) { io.ClearEventsQueue(); io.ClearInputKeys(); io.ClearInputMouse(); }
+    const auto hwnd = Window();
+    const bool capture = CanCapture();
+    const bool focused = capture && hwnd == GetForegroundWindow();
+    io.AddFocusEvent(focused);
+    if (focused)
+        for (std::size_t i = 0; i < count; ++i)
+            ImGui_ImplWin32_WndProcHandler(hwnd, pending[i].message, pending[i].w, pending[i].l);
+
     // WndProc only accumulates wheel deltas. Submit on the frame thread so
     // NewFrame cannot race a wheel event being appended to ImGui's queue.
     const int rawX=rawWheelX_.exchange(0), rawY=rawWheelY_.exchange(0);
     const int legacyX=legacyWheelX_.exchange(0), legacyY=legacyWheelY_.exchange(0);
-    if (!CanCapture() || !ImGui::GetCurrentContext()) return;
+    if (!focused) return;
     // A physical wheel tick can arrive via both RAWINPUT and legacy Win32.
     const int x=rawX ? rawX : legacyX, y=rawY ? rawY : legacyY;
     if (x || y) ImGui::GetIO().AddMouseWheelEvent(
         -static_cast<float>(x)/WHEEL_DELTA,static_cast<float>(y)/WHEEL_DELTA);
 }
 
-void InputRouter::HandleRawMouse(HWND hwnd, const RAWMOUSE& mouse) noexcept
+void InputRouter::HandleRawMouse(const RAWMOUSE& mouse) noexcept
 {
     if (!CanCapture()) return;
     if (mouse.usButtonFlags & RI_MOUSE_WHEEL)
         rawWheelY_.fetch_add(static_cast<SHORT>(mouse.usButtonData));
     if (mouse.usButtonFlags & RI_MOUSE_HWHEEL)
         rawWheelX_.fetch_add(static_cast<SHORT>(mouse.usButtonData));
-    if (!ImGui::GetCurrentContext()) return;
     struct MouseAction { USHORT flag; UINT event; };
     constexpr MouseAction actions[] = {
         {RI_MOUSE_LEFT_BUTTON_DOWN, WM_LBUTTONDOWN},
@@ -603,7 +652,7 @@ void InputRouter::HandleRawMouse(HWND hwnd, const RAWMOUSE& mouse) noexcept
     };
     for (const auto& action : actions)
         if (mouse.usButtonFlags & action.flag)
-            ImGui_ImplWin32_WndProcHandler(hwnd, action.event, 0, 0);
+            QueueWin32Input(action.event, 0, 0);
 }
 
 void InputRouter::HandleRawInput(HRAWINPUT raw) noexcept
@@ -625,14 +674,12 @@ void InputRouter::HandleRawInput(HRAWINPUT raw) noexcept
         const bool up = key.Message == WM_KEYUP || key.Message == WM_SYSKEYUP;
         if (down || up) {
             KeyEdge(NormalizeKey(key.VKey,key.MakeCode,(key.Flags & RI_KEY_E0)!=0),down);
-            if (CanCapture() && ImGui::GetCurrentContext()) {
-                ImGui_ImplWin32_WndProcHandler(window_.load(),
-                    down ? WM_KEYDOWN : WM_KEYUP,key.VKey,
-                    static_cast<LPARAM>(key.MakeCode << 16));
-            }
+            if (CanCapture())
+                QueueWin32Input(down ? WM_KEYDOWN : WM_KEYUP, key.VKey,
+                                static_cast<LPARAM>(key.MakeCode << 16));
         }
     } else if (value->header.dwType == RIM_TYPEMOUSE) {
-        HandleRawMouse(window_.load(),value->data.mouse);
+        HandleRawMouse(value->data.mouse);
     }
 }
 
@@ -671,7 +718,7 @@ LRESULT CALLBACK InputRouter::WindowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l
 
 LRESULT InputRouter::Process(HWND hwnd, UINT msg, WPARAM w, LPARAM l) noexcept
 {
-    const auto next = oldProc_;
+    const auto next = oldProc_.load();
     if (!next) return DefWindowProcW(hwnd,msg,w,l);
     if (PassThroughOS(msg,w,l))
         return CallWindowProcW(next,hwnd,msg,w,l);
@@ -730,8 +777,11 @@ LRESULT InputRouter::Process(HWND hwnd, UINT msg, WPARAM w, LPARAM l) noexcept
             wheel.fetch_add(static_cast<SHORT>(HIWORD(w)));
             return 0;
         }
-        if (ImGui::GetCurrentContext() && msg != WM_INPUT)
-            ImGui_ImplWin32_WndProcHandler(hwnd,msg,w,l);
+        if ((msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) ||
+            (msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || msg == WM_MOUSELEAVE ||
+            msg == WM_NCMOUSEMOVE || msg == WM_NCMOUSELEAVE || msg == WM_INPUTLANGCHANGE ||
+            msg == WM_DISPLAYCHANGE)
+            QueueWin32Input(msg,w,l);
         if (msg == WM_INPUT ||
             (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) ||
             (msg >= WM_KEYFIRST && msg <= WM_KEYLAST))

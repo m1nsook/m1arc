@@ -1,6 +1,7 @@
 {
   "name": "Polski",
   "strings": {
+    "pad.needs_modifier": "Dodaj drugi przycisk, aby użyć A lub B w skrócie.",
     "pad.keyboard": "Skrót klawiaturowy",
     "pad.controller": "Skrót kontrolera",
     "pad.disable_key": "Wyłącz",

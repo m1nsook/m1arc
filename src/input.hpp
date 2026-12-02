@@ -22,7 +22,7 @@ public:
     void Detach() noexcept;
     void ArmFirstRun() noexcept;
     void SetRendererReady(bool ready) noexcept;
-    void FlushWheel() noexcept; // called on the ImGui frame thread
+    void FlushWin32Input() noexcept; // called on the ImGui frame thread
     void Toggle() noexcept;
     void UpdateGamepads() noexcept; // called on the ImGui frame thread
     bool OwnsGamepad(unsigned slot) const noexcept;
@@ -76,14 +76,20 @@ private:
     static std::string DescribeShortcut(int shortcut);
     void KeyEdge(unsigned code, bool down) noexcept;
     void HandleRawInput(HRAWINPUT raw) noexcept;
-    void HandleRawMouse(HWND hwnd, const RAWMOUSE& mouse) noexcept;
+    void HandleRawMouse(const RAWMOUSE& mouse) noexcept;
     void ClearWheel() noexcept;
+    void QueueWin32Input(UINT message, WPARAM w, LPARAM l) noexcept;
+    struct Win32Event { UINT message; WPARAM w; LPARAM l; };
+    std::mutex eventMutex_;
+    std::array<Win32Event, 512> events_{};
+    std::size_t eventCount_ = 0;
+    bool inputOverflow_ = false;
     std::atomic<int> rawWheelX_{0}, rawWheelY_{0}, legacyWheelX_{0}, legacyWheelY_{0};
     void SyncCursorOnWindowThread() noexcept;
     bool WantsCursor() const noexcept;
     bool CanCapture() const noexcept;
     std::atomic<HWND> window_{nullptr};
-    WNDPROC oldProc_ = nullptr;
+    std::atomic<WNDPROC> oldProc_{nullptr};
     std::atomic_bool open_{false};
     std::atomic_bool textEntryActive_{false};
     std::atomic<int> searchShortcut_{0};
@@ -99,6 +105,7 @@ private:
     struct ControllerSlot {
         ControllerPress press;
         ControllerButtons buttons = 0;
+        WORD deferredFace = 0;
     };
     void ResetControllersLocked() noexcept;
     std::array<ControllerSlot, XUSER_MAX_COUNT> controllers_{};

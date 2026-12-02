@@ -1834,14 +1834,15 @@ void DrawRebindModal(const Palette& p) {
             const auto padLabel = padCapturing ? Tr("pad.listening","") :
                 chord ? InputRouter::DescribeController(chord) : Tr("ui.hotkey.unbound","Not assigned");
             ImGui::TextWrapped("%s", padLabel.c_str());
-            ImGui::TextWrapped("%s", Tr("pad.instructions","").c_str());
+            const bool needsModifier = padCandidate && !ValidControllerShortcut(padCandidate);
+            ImGui::TextWrapped("%s", Tr(needsModifier ? "pad.needs_modifier" : "pad.instructions","").c_str());
             ImGui::TextWrapped("%s", Tr("pad.recovery","").c_str());
             ImGui::BeginDisabled(padCapturing);
             if (ImGui::Button((Tr("ui.rebind_capture","Capture")+"##pad").c_str(),ImVec2(buttonWidth,34.f)))
                 input.StartControllerCapture();
             ImGui::EndDisabled();
             ImGui::SameLine();
-            ImGui::BeginDisabled(!padCandidate);
+            ImGui::BeginDisabled(!ValidControllerShortcut(padCandidate));
             if (ImGui::Button((Tr("ui.rebind_save","Save")+"##pad").c_str(),ImVec2(buttonWidth,34.f))) {
                 if (input.SaveControllerCandidate())
                     ShowToast(Tr("pad.saved","") + InputRouter::DescribeController(input.ControllerBinding()),

@@ -1,6 +1,7 @@
 {
   "name": "English",
   "strings": {
+    "pad.needs_modifier": "Add another button to use A or B in a shortcut.",
     "pad.keyboard": "Keyboard shortcut",
     "pad.controller": "Controller shortcut",
     "pad.disable_key": "Disable",

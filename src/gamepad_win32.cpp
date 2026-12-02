@@ -63,6 +63,10 @@ GamepadPoller::~GamepadPoller()
 
 bool GamepadPoller::Read(unsigned slot, std::uint64_t now, XINPUT_GAMEPAD& pad) noexcept
 {
+    if (originalGamePoll && !searched_) {
+        getState_ = originalGamePoll;
+        searched_ = true;
+    }
     if (!searched_) {
         searched_ = true;
         constexpr const wchar_t* libraries[]{L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll"};
