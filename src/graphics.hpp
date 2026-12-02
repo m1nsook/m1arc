@@ -62,7 +62,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D12Fence> fence_;
     UINT64 lastSubmission_ = 0;
     std::array<UINT64, DXGI_MAX_SWAP_CHAIN_BUFFERS> imguiSubmissions_{};
-    std::size_t imguiFrame_ = 0;
+    UINT imguiFrame_ = 0;
     HRESULT submissionSignal_ = S_OK;
     Microsoft::WRL::ComPtr<ID3D12Device> device_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> descriptors_;

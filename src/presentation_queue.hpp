@@ -40,6 +40,7 @@ struct QueueDetails {
     Microsoft::WRL::ComPtr<IUnknown> queueDevice;
     D3D12_COMMAND_QUEUE_DESC desc{};
     LUID adapter{};
+    LUID queueAdapter{};
 };
 
 inline HRESULT ValidatePresentationQueue(ID3D12Device& device, ID3D12CommandQueue& queue,
@@ -54,6 +55,7 @@ inline HRESULT ValidatePresentationQueue(ID3D12Device& device, ID3D12CommandQueu
     stage = "queue.GetDevice";
     result = queue.GetDevice(IID_PPV_ARGS(&queueDevice));
     if (FAILED(result)) return result;
+    details.queueAdapter = queueDevice->GetAdapterLuid();
     stage = "queue.deviceIdentity";
     result = queueDevice.As(&details.queueDevice);
     if (FAILED(result)) return result;

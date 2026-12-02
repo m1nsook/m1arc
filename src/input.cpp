@@ -616,9 +616,9 @@ void InputRouter::FlushWin32Input() noexcept
     if (overflow) { io.ClearEventsQueue(); io.ClearInputKeys(); io.ClearInputMouse(); }
     const auto hwnd = Window();
     const bool capture = CanCapture();
-    const bool focused = capture && hwnd == GetForegroundWindow();
+    const bool focused = hwnd && ShouldDraw() && hwnd == GetForegroundWindow();
     io.AddFocusEvent(focused);
-    if (focused)
+    if (capture)
         for (std::size_t i = 0; i < count; ++i)
             ImGui_ImplWin32_WndProcHandler(hwnd, pending[i].message, pending[i].w, pending[i].l);
 
@@ -626,7 +626,7 @@ void InputRouter::FlushWin32Input() noexcept
     // NewFrame cannot race a wheel event being appended to ImGui's queue.
     const int rawX=rawWheelX_.exchange(0), rawY=rawWheelY_.exchange(0);
     const int legacyX=legacyWheelX_.exchange(0), legacyY=legacyWheelY_.exchange(0);
-    if (!focused) return;
+    if (!capture) return;
     // A physical wheel tick can arrive via both RAWINPUT and legacy Win32.
     const int x=rawX ? rawX : legacyX, y=rawY ? rawY : legacyY;
     if (x || y) ImGui::GetIO().AddMouseWheelEvent(

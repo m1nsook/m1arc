@@ -207,7 +207,8 @@ bool Renderer::Initialize(const GameFrame& frame) noexcept
         std::snprintf(message, sizeof(message),
             "m1arc: %s stage=%s HRESULT=0x%08lX deviceRemoved=0x%08lX attempt=%llu "
             "renderIndex=%d adapter=\"%s\" luid=%08lX:%08lX swapDevice=%p queueDevice=%p "
-            "queueMethod=%s queueType=%u queueNodeMask=0x%X swapchainFormat=%u rtvFormat=%u buffers=%u size=%ux%u%s",
+            "queueMethod=%s queueType=%d queueNodeMask=0x%X queueLuid=%08lX:%08lX "
+            "swapchainFormat=%u rtvFormat=%u buffers=%u size=%ux%u%s",
             success ? "ARC_GRAPHICS_READY" : "ARC_GRAPHICS_INIT_FAILED", stage,
             static_cast<unsigned long>(hr),
             static_cast<unsigned long>(device_ ? device_->GetDeviceRemovedReason() : S_OK),
@@ -215,7 +216,9 @@ bool Renderer::Initialize(const GameFrame& frame) noexcept
             static_cast<unsigned long>(queueDetails.adapter.HighPart),
             static_cast<unsigned long>(queueDetails.adapter.LowPart),
             static_cast<void*>(queueDetails.swapDevice.Get()), static_cast<void*>(queueDetails.queueDevice.Get()),
-            method, static_cast<unsigned>(queueDetails.desc.Type), queueDetails.desc.NodeMask,
+            method, queue_ ? static_cast<int>(queueDetails.desc.Type) : -1, queueDetails.desc.NodeMask,
+            static_cast<unsigned long>(queueDetails.queueAdapter.HighPart),
+            static_cast<unsigned long>(queueDetails.queueAdapter.LowPart),
             static_cast<unsigned>(desc.BufferDesc.Format), static_cast<unsigned>(rtvFormat),
             desc.BufferCount, desc.BufferDesc.Width, desc.BufferDesc.Height,
             success ? "" : "; retrying");
@@ -244,6 +247,8 @@ bool Renderer::Initialize(const GameFrame& frame) noexcept
     if (!check("swapchain.GetDevice", swapchain_->GetDevice(IID_PPV_ARGS(&device_))))
         goto fail;
     queueDetails.adapter = device_->GetAdapterLuid();
+    if (!check("swapchain.deviceIdentity", device_.As(&queueDetails.swapDevice)))
+        goto fail;
     if (PresentationQueueUnsupported(*swapchain_.Get())) {
         method = "dxgi.ResizeBuffers1";
         check("queue.unsupportedPerBufferQueues", DXGI_ERROR_UNSUPPORTED);
