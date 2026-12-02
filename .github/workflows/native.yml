@@ -56,14 +56,17 @@ jobs:
           ./scripts/check_redscript_cli.ps1 -SourceRoots @("r6/scripts/m1arc")
           if ($LASTEXITCODE -ne 0) { throw "REDscript CLI checks failed" }
       - uses: actions/setup-python@v5
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         with:
           python-version: "3.12"
       - name: Install pinned Karla font instancer
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check "fonttools==4.60.1"
           if ($LASTEXITCODE -ne 0) { throw "FontTools installation failed" }
       - name: Package single game-root ZIP layout
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -114,6 +117,7 @@ jobs:
           if (!(Test-Path "$apiPath/M1Arc.reds")) { throw "REDscript native API declarations missing" }
           if (!(Test-Path "$dst/m1arc.dll")) { throw "DLL missing" }
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         with:
           name: m1arc-native-x64
           path: package/
