@@ -25,6 +25,7 @@ constexpr std::array<std::uint32_t,4> kTickHashes{
 };
 constexpr std::size_t kSwapchains = 0xCEBF48;
 constexpr std::size_t kDeviceStride = 0xB0;
+constexpr std::size_t kDirectQueue = 0x14104D0;
 constexpr int kMaxDevice = 48;
 std::atomic_uint pendingResizes{0};
 
@@ -97,6 +98,8 @@ GameFrame DiscoverGameFrame(std::int32_t deviceIndex) noexcept
     frame.deviceIndex = deviceIndex;
     frame.swapchain = swapchain;
     frame.window = desc.OutputWindow;
+    auto* legacyQueue = Read<ID3D12CommandQueue*>(reinterpret_cast<const void*>(context + kDirectQueue));
+    if (ValidComObject(legacyQueue)) frame.legacyQueue = legacyQueue;
     return frame;
 }
 
@@ -216,7 +219,7 @@ bool Renderer::Initialize(const GameFrame& frame) noexcept
             static_cast<unsigned long>(queueDetails.adapter.HighPart),
             static_cast<unsigned long>(queueDetails.adapter.LowPart),
             static_cast<void*>(queueDetails.swapDevice.Get()), static_cast<void*>(queueDetails.queueDevice.Get()),
-            method, queue_ ? static_cast<int>(queueDetails.desc.Type) : -1, queueDetails.desc.NodeMask,
+            method, queueDetails.queueDevice ? static_cast<int>(queueDetails.desc.Type) : -1, queueDetails.desc.NodeMask,
             static_cast<unsigned long>(queueDetails.queueAdapter.HighPart),
             static_cast<unsigned long>(queueDetails.queueAdapter.LowPart),
             static_cast<unsigned>(desc.BufferDesc.Format), static_cast<unsigned>(rtvFormat),
@@ -249,18 +252,10 @@ bool Renderer::Initialize(const GameFrame& frame) noexcept
     queueDetails.adapter = device_->GetAdapterLuid();
     if (!check("swapchain.deviceIdentity", device_.As(&queueDetails.swapDevice)))
         goto fail;
-    if (PresentationQueueUnsupported(*swapchain_.Get())) {
-        method = "dxgi.ResizeBuffers1";
-        check("queue.unsupportedPerBufferQueues", DXGI_ERROR_UNSUPPORTED);
-        goto fail;
-    }
-    if (!check("queue.notAssociated", FindPresentationQueue(*swapchain_.Get(), queue_, method)) || !queue_) {
-        if (SUCCEEDED(hr)) check("queue.notAssociated", E_NOINTERFACE);
-        goto fail;
-    }
     {
         const char* operation = nullptr;
-        const auto result = ValidatePresentationQueue(*device_.Get(), *queue_.Get(), queueDetails, operation);
+        const auto result = SelectPresentationQueue(*swapchain_.Get(), *device_.Get(), frame.legacyQueue,
+                                                    queue_, queueDetails, method, operation);
         if (!check(operation, result)) goto fail;
     }
     if (!check("device.CreateFence", device_->CreateFence(0, D3D12_FENCE_FLAG_NONE,
@@ -392,40 +387,39 @@ void Renderer::PrepareFrame() noexcept
     std::swap(staging_[1],staging_[2]);
 }
 
-void Renderer::Present(const GameFrame& frame) noexcept
+bool Renderer::Present(const GameFrame& frame) noexcept
 {
     std::lock_guard lock(mutex_);
-    if (!frame.swapchain || !IsWindow(frame.window)) return;
-    if (frame.window != window_ && frame.window != GetForegroundWindow()) return;
+    if (!frame.swapchain || !IsWindow(frame.window)) return false;
     if (initialized_ && (swapchain_.Get() != frame.swapchain || window_ != frame.window))
         Reset();
     if (initialized_ && (FAILED(device_->GetDeviceRemovedReason()) || FAILED(submissionSignal_))) {
         Reset();
-        return;
+        return false;
     }
-    if (!initialized_ && !Initialize(frame)) return;
+    if (!initialized_ && !Initialize(frame)) return false;
     ImGui_ImplDX12_NewFrame(queue_.Get());
     if (staging_[1].Valid) {
         std::swap(staging_[0],staging_[1]);
         staging_[1].Valid = false;
     }
     auto& draw = staging_[0];
-    if (!draw.Valid) return;
+    if (!draw.Valid) return true;
     // A closed control panel intentionally produces a valid empty frame.
     // Requiring draw calls here creates a circular dependency: the shortcut
     // needs rendererReady, but the closed menu cannot produce draw commands.
     // Both backends are initialized and NewFrame has succeeded at this point.
     if (draw.CmdListsCount == 0) {
         InputRouter::Get().SetRendererReady(true);
-        return;
+        return true;
     }
     const auto index = swapchain_->GetCurrentBackBufferIndex();
-    if (index >= buffers_.size()) return;
+    if (index >= buffers_.size()) return false;
     auto& b = buffers_[index];
     auto& imguiSubmission = imguiSubmissions_[imguiFrame_ % buffers_.size()];
-    if (fence_->GetCompletedValue() < std::max(b.submission, imguiSubmission)) return;
+    if (fence_->GetCompletedValue() < std::max(b.submission, imguiSubmission)) return false;
     if (FAILED(b.allocator->Reset()) ||
-        FAILED(b.commands->Reset(b.allocator.Get(),nullptr))) return;
+        FAILED(b.commands->Reset(b.allocator.Get(),nullptr))) return false;
 
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -443,12 +437,13 @@ void Renderer::Present(const GameFrame& frame) noexcept
     ++imguiFrame_;
     std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);
     b.commands->ResourceBarrier(1,&barrier);
-    if (FAILED(b.commands->Close())) return;
+    if (FAILED(b.commands->Close())) return false;
     ID3D12CommandList* cmds[]{b.commands.Get()};
     queue_->ExecuteCommandLists(1,cmds);
     submissionSignal_ = queue_->Signal(fence_.Get(), ++lastSubmission_);
     b.submission = imguiSubmission = lastSubmission_;
     InputRouter::Get().SetRendererReady(SUCCEEDED(submissionSignal_));
+    return SUCCEEDED(submissionSignal_);
 }
 
 RenderBridge& RenderBridge::Get() noexcept
@@ -509,8 +504,6 @@ bool RenderBridge::Install(RED4ext::v1::PluginHandle handle,
         }
     if (!InstallPresentationHooks(handle_, *sdk_))
         LogWarn("m1arc: DXGI factory hooks partially unavailable; using only provable queue associations");
-    if (!InstallGamepadIsolation())
-        LogWarn("m1arc: ARC_GAMEPAD_ISOLATION_UNAVAILABLE game XInputGetState import not intercepted");
     LogInfo("m1arc: RED4ext render + game-thread ImGui hooks attached");
     return true;
 }

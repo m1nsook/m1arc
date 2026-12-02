@@ -10,6 +10,16 @@ int main() {
     StateStore store;
     store.Configure(path);
     REQUIRE(store.Ready());
+    REQUIRE(!upgrade::ExperimentalGamepadEnabled(nlohmann::json::parse(store.Snapshot())));
+    REQUIRE(!upgrade::ExperimentalGamepadEnabled({{"overlay", {{"experimental_gamepad", "true"}}}}));
+    REQUIRE(store.Update([](auto& d) { d["overlay"]["experimental_gamepad"] = true; }));
+    StateStore enabled;
+    enabled.Configure(path);
+    REQUIRE(upgrade::ExperimentalGamepadEnabled(nlohmann::json::parse(enabled.Snapshot())));
+    REQUIRE(store.Update([](auto& d) { d["overlay"]["experimental_gamepad"] = false; }));
+    StateStore disabled;
+    disabled.Configure(path);
+    REQUIRE(!upgrade::ExperimentalGamepadEnabled(nlohmann::json::parse(disabled.Snapshot())));
     REQUIRE(upgrade::Version("1.0.10")>upgrade::Version("1.0.2"));
     REQUIRE(store.Update([](auto& d){
         d["overlay"]={{"hotkey",32},{"dark",true}};

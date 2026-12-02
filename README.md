@@ -22,11 +22,28 @@ Close the game and extract the complete new game-root ZIP over the previous inst
 
 ## Menu shortcut
 
-On first launch, choose **Capture** under **Keyboard shortcut** or **Controller shortcut**. For a keyboard shortcut, press a key with optional Ctrl or Shift, then choose **Save**. For a controller shortcut, first release the button used to choose **Capture**. Hold the buttons you want together, release them all, check the preview and choose **Save**. Use **Cancel** to discard the preview or hold B for one second to stop an active controller recording.
+On first launch, choose **Capture** under **Keyboard shortcut**. Controller shortcut controls appear after you opt in to Experimental Gamepad Support. For a keyboard shortcut, press a key with optional Ctrl or Shift, then choose **Save**. For a controller shortcut, first release the button used to choose **Capture**. Hold the buttons you want together, release them all, check the preview and choose **Save**. Use **Cancel** to discard the preview or hold B for one second to stop an active controller recording.
 
 For example, try **LB + RB**, **LB + D-Pad Up**, **L3 + R3**, or **LT + D-Pad Down**. Both triggers can participate. A and B require a second button because they are also menu controls. A saved controller shortcut toggles the panel after the chord is released. Use **Disable** to turn off a keyboard shortcut while keeping it saved, or **Clear** to remove a controller shortcut.
 
-Press **Ctrl + Shift + F11** in the focused game or hold **View + Menu** for two seconds to reopen shortcut setup. Recovery remains available when both normal shortcuts are disabled.
+Press **Ctrl + Shift + F11** in the focused game to reopen shortcut setup. With Experimental Gamepad Support enabled, hold **View + Menu** for two seconds for the same recovery. Recovery remains available when both normal shortcuts are disabled.
+
+### Experimental Gamepad Support
+
+Gamepad support is off by default. Open the shortcut dialog from the panel's key button and select **Experimental Gamepad Support** to opt in. Clear it to stop polling and restore the game's normal input path. Your saved controller chord is kept.
+
+For controller-only setup, close the game and add `"experimental_gamepad": true` inside the existing `"overlay"` object in `red4ext/plugins/m1arc/settings.json`. Keep any other fields already in that object. If this is a fresh installation with no settings file, this minimal document is enough:
+
+```json
+{
+  "schema": 1,
+  "overlay": { "experimental_gamepad": true },
+  "values": {},
+  "profiles": {}
+}
+```
+
+Start the game and hold **View + Menu** for two seconds if the shortcut dialog has not opened. Controller compatibility on physical hardware and real-world Steam Input remain pending external validation.
 
 ### Controller navigation
 
@@ -37,7 +54,7 @@ M1 Arc uses Windows XInput. Xbox One, Xbox Series and other XInput-compatible pa
 - Use B to back out of shortcut previews, search and supported dialogs. Use the **Close** button or your saved shortcut to close the panel.
 - Browse existing Quick Search results, settings and logs with the controller. Typing search or log filter text and recording a mod's keyboard hotkey require a text or keyboard input source. M1 Arc provides no on-screen keyboard.
 
-The panel neutralizes XInput state through the game executable's supported import while the game window is focused, the renderer is ready, and the panel is open. If the game reads the pad through another path, input isolation may be incomplete. The startup log reports `ARC_GAMEPAD_ISOLATION_UNAVAILABLE` when M1 Arc cannot intercept that import.
+With Experimental Gamepad Support enabled, the panel can neutralize XInput state through the game executable's supported import while the game window is focused, the renderer is ready, and the panel is open. If the game reads the pad through another path, input isolation may be incomplete. The startup log reports `ARC_GAMEPAD_ISOLATION_UNAVAILABLE` when M1 Arc cannot intercept that import.
 
 ### Updating from 1.1.0
 
@@ -59,6 +76,16 @@ Diagnostics include the render device index, adapter and LUID, queue discovery m
 Open M1 Arc, click the clipboard icon in the header, select the affected mod and choose **Copy diagnostics**. The report contains detected versions, current mod settings, pending actions, startup rejection reasons and recent session logs. Review it before sharing with the mod author. Mod developers can call `M1Arc_Log(modId, level, message)` to record actual failure reasons.
 
 [Logs and diagnostics guide](https://m1nsook.github.io/m1arc/diagnostics)
+
+## Development review on Windows
+
+The **M1 Arc native build** workflow can generate a development game-root ZIP, a standalone DX12 integration application, a standalone controller simulator, and a validation report. Run the workflow on the development branch with **development_artifacts** enabled. On a draft PR, applying the **development-build** label also requests those artifacts. The standalone programs are separate downloads and stay outside the game ZIP.
+
+- Run `m1arc_dx12_integration.exe` from a terminal. It creates hidden windows, uses software D3D12 through WARP, and prints results for the same queue selection and renderer used by M1 Arc. It exits with a nonzero status on failure.
+- Run `m1arc_controller_simulator.exe` to see the key map. Hold keys together to simulate a chord. Use **F2** to disconnect or reconnect, **Z** to confirm using simulated A, and **X** for simulated B. Use `--self-test` to run the automated simulation from a terminal.
+- The standalone tools require Windows and the x64 Visual C++ runtime. The tools work independently of Cyberpunk and use keyboard-driven input without a virtual controller driver.
+
+Issue #33, hybrid GPU combinations, physical controllers and Steam Input remain pending external validation. Development review can proceed using the standalone tools and the automated report.
 
 ## Community and documentation
 

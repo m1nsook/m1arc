@@ -2,15 +2,18 @@
 #include "input.hpp"
 
 #include <cstring>
+#include <atomic>
+#include <mutex>
 
 namespace m1arc {
 namespace {
-GamepadPoller::GetState originalGamePoll = nullptr;
+std::atomic<GamepadPoller::GetState> originalGamePoll{nullptr};
+std::mutex isolationMutex;
 void** gameImport = nullptr;
 
 DWORD WINAPI PollForGame(DWORD slot, XINPUT_STATE* state)
 {
-    const auto result = originalGamePoll(slot, state);
+    const auto result = originalGamePoll.load()(slot, state);
     if (result == ERROR_SUCCESS && state && InputRouter::Get().OwnsGamepad(slot)) {
         state->Gamepad = {};
         // Force consumers caching the physical packet to observe the neutral state.
@@ -63,11 +66,8 @@ GamepadPoller::~GamepadPoller()
 
 bool GamepadPoller::Read(unsigned slot, std::uint64_t now, XINPUT_GAMEPAD& pad) noexcept
 {
-    if (originalGamePoll && !searched_) {
-        getState_ = originalGamePoll;
-        searched_ = true;
-    }
-    if (!searched_) {
+    const auto original = originalGamePoll.load();
+    if (!original && !searched_) {
         searched_ = true;
         constexpr const wchar_t* libraries[]{L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll"};
         for (auto* name : libraries) {
@@ -78,9 +78,10 @@ bool GamepadPoller::Read(unsigned slot, std::uint64_t now, XINPUT_GAMEPAD& pad) 
             FreeLibrary(library);
         }
     }
-    if (!getState_ || now < nextProbe_[slot]) return false;
+    const auto getState = original ? original : getState_;
+    if (!getState || now < nextProbe_[slot]) return false;
     XINPUT_STATE state{};
-    if (getState_(slot, &state) == ERROR_SUCCESS) {
+    if (getState(slot, &state) == ERROR_SUCCESS) {
         pad = state.Gamepad;
         nextProbe_[slot] = 0;
         return true;
@@ -91,21 +92,24 @@ bool GamepadPoller::Read(unsigned slot, std::uint64_t now, XINPUT_GAMEPAD& pad) 
 
 bool InstallGamepadIsolation() noexcept
 {
-    if (gameImport) return true;
+    std::lock_guard lock(isolationMutex);
+    if (gameImport) return *gameImport == reinterpret_cast<void*>(&PollForGame);
     auto** slot = FindGamePollImport();
     if (!slot || !*slot) return false;
-    originalGamePoll = reinterpret_cast<GamepadPoller::GetState>(*slot);
-    if (!ReplaceImport(slot, reinterpret_cast<void*>(originalGamePoll),
-                       reinterpret_cast<void*>(&PollForGame))) return false;
+    auto* original = *slot;
+    originalGamePoll.store(reinterpret_cast<GamepadPoller::GetState>(original));
+    if (!ReplaceImport(slot, original, reinterpret_cast<void*>(&PollForGame))) return false;
     gameImport = slot;
     return true;
 }
 
 void UninstallGamepadIsolation() noexcept
 {
-    if (gameImport)
-        ReplaceImport(gameImport, reinterpret_cast<void*>(&PollForGame),
-                      reinterpret_cast<void*>(originalGamePoll));
-    gameImport = nullptr;
+    std::lock_guard lock(isolationMutex);
+    if (gameImport && ReplaceImport(gameImport, reinterpret_cast<void*>(&PollForGame),
+                                    reinterpret_cast<void*>(originalGamePoll.load())))
+        gameImport = nullptr;
+    // A later hook can retain our thunk. Leave its chain intact and rely on
+    // InputRouter's enable gate to return untouched gameplay input.
 }
 } // namespace m1arc

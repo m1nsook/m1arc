@@ -2,7 +2,7 @@
 
 #include <Windows.h>
 #include "menu_shortcut.hpp"
-#include "controller_shortcut.hpp"
+#include "controller_session.hpp"
 #include "gamepad_win32.hpp"
 #include <array>
 #include <atomic>
@@ -28,6 +28,8 @@ public:
     void Toggle() noexcept;
     void UpdateGamepads() noexcept; // called on the ImGui frame thread
     bool OwnsGamepad(unsigned slot) const noexcept;
+    bool ExperimentalGamepadEnabled() const noexcept { return experimentalGamepad_.load(); }
+    bool SetExperimentalGamepad(bool enabled) noexcept;
     bool HasConfiguredInput() const noexcept {
         return HasKey() || controllerConfigured_.load() || !KeyboardEnabled();
     }
@@ -104,20 +106,15 @@ private:
     std::atomic_bool baseReady_{false};
     std::atomic_bool cursorOwned_{false};
     std::atomic<int> shortcut_{0};
-    struct ControllerSlot {
-        ControllerPress press;
-        ControllerButtons buttons = 0;
-        WORD deferredFace = 0;
-    };
     void ResetControllersLocked() noexcept;
-    std::array<ControllerSlot, XUSER_MAX_COUNT> controllers_{};
     GamepadPoller gamepads_;
-    ControllerCapture controllerCapture_;
+    ControllerSession controllerSession_;
+    std::atomic_bool experimentalGamepad_{false};
+    bool isolationAttempted_ = false;
     std::atomic_uint controllerSlots_{0};
     std::atomic<ControllerButtons> controllerBinding_{0};
     std::atomic_bool keyboardEnabled_{true};
     std::atomic_bool controllerConfigured_{false};
-    unsigned navigationSlot_ = XUSER_MAX_COUNT;
     MenuCapture menuCapture_;
     MenuPress menuPress_;
     bool closeAfterBinding_ = false;

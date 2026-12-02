@@ -67,32 +67,53 @@ target_link_libraries(m1arc_localization PUBLIC m1arc_registry)
 option(M1ARC_ENABLE_DEV_PREVIEW "Compile development-only UI fixtures" OFF)
 
 if(WIN32)
-    add_library(m1arc SHARED
-        src/plugin.cpp
+    add_library(m1arc_controller STATIC src/controller_session.cpp)
+    target_include_directories(m1arc_controller PUBLIC src)
+    target_compile_definitions(m1arc_controller PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
+
+    add_library(m1arc_overlay STATIC
         src/graphics.cpp
         src/presentation_hooks.cpp
         src/input.cpp
         src/gamepad_win32.cpp
-        src/mouse_click.cpp
-        src/breach_select.cpp
         src/ui.cpp
         src/fonts.cpp
     )
-    target_include_directories(m1arc PRIVATE src)
-    target_link_libraries(m1arc PRIVATE
-        m1arc_localization RED4ext::SDK m1arc_imgui
-        d3d12 dxgi user32 version shell32)
-    target_compile_definitions(m1arc PRIVATE
+    target_link_libraries(m1arc_overlay PUBLIC
+        m1arc_controller m1arc_localization RED4ext::SDK m1arc_imgui
+        d3d12 dxgi user32 shell32)
+    target_compile_definitions(m1arc_overlay PUBLIC
         WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE RED4EXT_HEADER_ONLY)
+    if(M1ARC_ENABLE_DEV_PREVIEW)
+        target_compile_definitions(m1arc_overlay PRIVATE M1ARC_ENABLE_DEV_PREVIEW=1)
+    endif()
+
+    add_library(m1arc SHARED src/plugin.cpp src/mouse_click.cpp src/breach_select.cpp)
+    target_link_libraries(m1arc PRIVATE m1arc_overlay version)
     if(M1ARC_ENABLE_DEV_PREVIEW)
         target_compile_definitions(m1arc PRIVATE M1ARC_ENABLE_DEV_PREVIEW=1)
     endif()
-    set_target_properties(m1arc PROPERTIES
-        OUTPUT_NAME "m1arc" PREFIX "")
+    set_target_properties(m1arc PROPERTIES OUTPUT_NAME "m1arc" PREFIX "")
+endif()
+
+option(M1ARC_BUILD_STANDALONE_TOOLS "Build Windows development test applications" OFF)
+if(WIN32 AND M1ARC_BUILD_STANDALONE_TOOLS)
+    add_executable(m1arc_dx12_integration tests/dx12_integration.cpp)
+    target_link_libraries(m1arc_dx12_integration PRIVATE m1arc_overlay)
+
+    add_executable(m1arc_controller_simulator tests/controller_simulator.cpp
+        "${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp")
+    target_link_libraries(m1arc_controller_simulator PRIVATE m1arc_controller m1arc_imgui d3d11)
 endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    if(TARGET m1arc_dx12_integration)
+        add_test(NAME dx12_integration COMMAND m1arc_dx12_integration)
+        set_tests_properties(dx12_integration PROPERTIES TIMEOUT 60)
+        add_test(NAME controller_simulator COMMAND m1arc_controller_simulator --self-test)
+        set_tests_properties(controller_simulator PROPERTIES TIMEOUT 30)
+    endif()
     add_executable(m1arc_graphics_retry_tests tests/graphics_retry_tests.cpp)
     target_include_directories(m1arc_graphics_retry_tests PRIVATE src)
     add_test(NAME graphics_retry COMMAND m1arc_graphics_retry_tests)

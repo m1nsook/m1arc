@@ -53,6 +53,7 @@ void InputRouter::ReadKeyFromSettings() noexcept
 {
     try {
         const auto doc = nlohmann::json::parse(Store().Snapshot());
+        experimentalGamepad_.store(upgrade::ExperimentalGamepadEnabled(doc));
         shortcut_.store(upgrade::SavedShortcut(doc));
         keyboardEnabled_.store(upgrade::KeyboardShortcutEnabled(doc));
         controllerBinding_.store(upgrade::SavedControllerShortcut(doc));
@@ -167,7 +168,7 @@ void InputRouter::ArmFirstRun() noexcept
     // caused the setup dialog on EVERY launch despite a saved hotkey.
     // The StateStore is configured in Main() before this callback is armed.
     ReadKeyFromSettings();
-    if (!HasConfiguredInput()) {
+    if (!HasConfiguredInput() || (!ExperimentalGamepadEnabled() && !HasKey() && KeyboardEnabled())) {
         std::lock_guard lock(stateMutex_);
         OpenRebindLocked();
     }
@@ -184,89 +185,57 @@ void InputRouter::Toggle() noexcept
 
 void InputRouter::ResetControllersLocked() noexcept
 {
-    controllers_ = {};
+    controllerSession_.Reset();
     controllerSlots_.store(0);
-    navigationSlot_ = XUSER_MAX_COUNT;
-    controllerCapture_.Reset();
 }
 
 bool InputRouter::OwnsGamepad(unsigned slot) const noexcept
 {
-    return ControllerOwned(slot, controllerSlots_.load(), WantsCursor());
+    return ExperimentalGamepadEnabled() && ControllerOwned(slot, controllerSlots_.load(), WantsCursor());
 }
 
 void InputRouter::UpdateGamepads() noexcept
 {
     std::lock_guard lock(stateMutex_);
-    if (!baseReady_.load() || !rendererReady_.load() || window_.load() != GetForegroundWindow()) {
+    if (!ExperimentalGamepadEnabled() || !baseReady_.load() || !rendererReady_.load() || window_.load() != GetForegroundWindow()) {
         ResetControllersLocked();
         ImGui_ImplWin32_UpdateGamepad(nullptr, false);
         return;
     }
 
+    if (!isolationAttempted_) {
+        isolationAttempted_ = true;
+        if (!InstallGamepadIsolation())
+            RenderBridge::Get().LogWarn("m1arc: ARC_GAMEPAD_ISOLATION_UNAVAILABLE game XInputGetState import not intercepted");
+    }
     const auto now = GetTickCount64();
-    const bool wasOpen = IsOpen();
-    const bool capturing = controllerCapture_.Active();
-    unsigned available = 0;
-    unsigned active = XUSER_MAX_COUNT;
-    std::array<XINPUT_GAMEPAD, XUSER_MAX_COUNT> samples{};
-    std::array<bool, XUSER_MAX_COUNT> suppressed{};
-    bool toggle = false, recover = false;
+    ControllerSamples samples{};
     for (unsigned i = 0; i < samples.size(); ++i) {
-        auto& slot = controllers_[i];
-        auto& pad = samples[i];
-        if (!gamepads_.Read(i, now, pad)) {
-            slot = {};
-            controllerCapture_.Disconnect(i);
-            continue;
-        }
-        available |= 1u << i;
-        ControllerButtons buttons = pad.wButtons & kControllerDigital;
-        if (ControllerTrigger((slot.buttons & kControllerLT) != 0, pad.bLeftTrigger)) buttons |= kControllerLT;
-        if (ControllerTrigger((slot.buttons & kControllerRT) != 0, pad.bRightTrigger)) buttons |= kControllerRT;
-        const auto press = slot.press.Sample(buttons, ControllerBinding(),
-            IsRecording() || IsModRecording(), now);
-        controllerCapture_.Sample(i, buttons, now);
-        if (capturing && !controllerCapture_.Active())
-            for (auto& padSlot : controllers_) padSlot.press.Reset();
-        toggle |= press.toggle;
-        recover |= press.recover;
-        suppressed[i] = press.suppressNavigation;
-        // A/B can be a chord prefix or an ordinary UI press. Deliver an
-        // ordinary press on release, after we know no shortcut consumed it.
-        const WORD chordFaces = static_cast<WORD>(ControllerBinding() &
-                                                  (kControllerConfirm | kControllerCancel));
-        const WORD heldFaces = pad.wButtons & chordFaces;
-        const bool waitForChord = wasOpen && !IsRecording() && buttons &&
-                                  !(buttons & ~ControllerBinding()) && heldFaces;
-        if (press.suppressNavigation || !wasOpen || IsRecording()) slot.deferredFace = 0;
-        else if (waitForChord) slot.deferredFace |= heldFaces;
-        if (waitForChord) pad.wButtons &= ~heldFaces;
-        else if (!buttons && slot.deferredFace) {
-            pad.wButtons |= slot.deferredFace;
-            slot.deferredFace = 0;
-        }
-        const bool moved = std::abs(static_cast<int>(pad.sThumbLX)) > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE ||
-                           std::abs(static_cast<int>(pad.sThumbLY)) > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE;
-        if ((buttons != slot.buttons || moved) && (active == XUSER_MAX_COUNT || i == navigationSlot_))
-            active = i;
-        slot.buttons = buttons;
+        XINPUT_GAMEPAD sample{};
+        if (gamepads_.Read(i, now, sample)) samples[i] = sample;
     }
-    controllerSlots_.store(available);
-    if (recover) OpenRebindLocked();
-    else if (toggle) Toggle();
-    if (active != XUSER_MAX_COUNT) navigationSlot_ = active;
-    if (!(available & (1u << navigationSlot_))) {
-        navigationSlot_ = XUSER_MAX_COUNT;
-        for (unsigned i = 0; i < samples.size(); ++i)
-            if (available & (1u << i)) { navigationSlot_ = i; break; }
-    }
+    const auto frame = controllerSession_.Update(samples, ControllerBinding(), IsOpen(),
+        IsRecording(), IsModRecording(), now);
+    controllerSlots_.store(frame.available);
+    if (frame.recover) OpenRebindLocked();
+    else if (frame.toggle) Toggle();
+    ImGui_ImplWin32_UpdateGamepad(frame.navigation ? &*frame.navigation : nullptr,
+                                 frame.available && IsOpen());
+}
 
-    const XINPUT_GAMEPAD* navigation = nullptr;
-    if (wasOpen && IsOpen() && !capturing && !recover && !toggle &&
-        navigationSlot_ < XUSER_MAX_COUNT && !suppressed[navigationSlot_])
-        navigation = &samples[navigationSlot_];
-    ImGui_ImplWin32_UpdateGamepad(navigation, available != 0 && IsOpen());
+bool InputRouter::SetExperimentalGamepad(bool enabled) noexcept
+{
+    std::lock_guard lock(stateMutex_);
+    if (!Store().Update([enabled](nlohmann::json& doc) {
+        doc["overlay"]["experimental_gamepad"] = enabled;
+    })) return false;
+    experimentalGamepad_.store(enabled);
+    ResetControllersLocked();
+    if (!enabled) {
+        UninstallGamepadIsolation();
+        isolationAttempted_ = false;
+    }
+    return true;
 }
 
 bool InputRouter::SetKeyboardEnabled(bool enabled) noexcept
@@ -283,40 +252,39 @@ bool InputRouter::SetKeyboardEnabled(bool enabled) noexcept
 void InputRouter::StartControllerCapture() noexcept
 {
     std::lock_guard lock(stateMutex_);
-    if (!IsRecording() || !WantsCursor()) return;
+    if (!ExperimentalGamepadEnabled() || !IsRecording() || !WantsCursor()) return;
     menuCapture_.Reset();
-    controllerCapture_.Start();
+    controllerSession_.StartCapture();
 }
 
 void InputRouter::StopControllerCapture() noexcept
 {
     std::lock_guard lock(stateMutex_);
-    controllerCapture_.Reset();
+    controllerSession_.CancelCapture();
 }
 
 bool InputRouter::IsControllerCapturing() const noexcept
 {
     std::lock_guard lock(stateMutex_);
-    return controllerCapture_.Active();
+    return controllerSession_.IsCapturing();
 }
 
 ControllerButtons InputRouter::ControllerCandidate() const noexcept
 {
     std::lock_guard lock(stateMutex_);
-    return controllerCapture_.Candidate();
+    return controllerSession_.Candidate();
 }
 
 bool InputRouter::SaveControllerCandidate(bool clear) noexcept
 {
     std::lock_guard lock(stateMutex_);
-    const auto binding = clear ? 0u : controllerCapture_.Candidate();
-    if (!IsRecording() || (!clear && !ValidControllerShortcut(binding)) ||
+    const auto binding = clear ? 0u : controllerSession_.Candidate();
+    if (!ExperimentalGamepadEnabled() || !IsRecording() || (!clear && !ValidControllerShortcut(binding)) ||
         !Store().Update([&](nlohmann::json& doc) {
             upgrade::SaveControllerShortcut(doc, binding);
         })) return false;
     ReadKeyFromSettings();
-    for (auto& slot : controllers_) slot.press.Reset();
-    controllerCapture_.Reset();
+    controllerSession_.BindingSaved();
     menuCapture_.Reset();
     return true;
 }
@@ -385,7 +353,7 @@ void InputRouter::OpenRebindLocked() noexcept
     modCaptureId_.clear();
     modCaptureSetting_.clear();
     menuCapture_.Reset();
-    controllerCapture_.Reset();
+    controllerSession_.CancelCapture();
     menuPress_.Reset();
     recording_.store(true);
     open_.store(true);
@@ -402,7 +370,7 @@ void InputRouter::CancelRebind() noexcept
 {
     std::lock_guard lock(stateMutex_);
     if (!HasConfiguredInput()) return;
-    controllerCapture_.Reset();
+    controllerSession_.CancelCapture();
     menuCapture_.Reset();
     menuPress_.Reset();
     recording_.store(false);
@@ -419,7 +387,7 @@ void InputRouter::StartCapture() noexcept
     for (unsigned key=VK_BACK; key<held_.size(); ++key)
         held_[key]=(GetAsyncKeyState(static_cast<int>(key)) & 0x8000)!=0;
     held_[VK_SHIFT]=held_[VK_CONTROL]=held_[VK_MENU]=false;
-    controllerCapture_.Reset();
+    controllerSession_.CancelCapture();
     menuCapture_.Arm();
 }
 
@@ -450,7 +418,7 @@ void InputRouter::Close() noexcept
     modCaptureId_.clear();
     modCaptureSetting_.clear();
     if (recording_.load() && !HasConfiguredInput()) return;
-    controllerCapture_.Reset();
+    controllerSession_.CancelCapture();
     menuCapture_.Reset();
     menuPress_.Reset();
     closeAfterBinding_=false;
@@ -513,7 +481,7 @@ void InputRouter::KeyEdge(unsigned code, bool down) noexcept
         return;
     }
     if (recording_.load()) {
-        if (down && CanCapture() && !controllerCapture_.Active()) {
+        if (down && CanCapture() && !controllerSession_.IsCapturing()) {
             if (code==VK_ESCAPE) menuCapture_.Reset();
             else menuCapture_.Offer(static_cast<int>(code),mods);
         }

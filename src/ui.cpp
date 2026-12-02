@@ -327,7 +327,8 @@ void DrawHeader(const Palette& p, const std::vector<ModView>& mods, bool& refres
     const std::string status = std::to_string(
         std::count_if(mods.begin(), mods.end(), Enabled)) +
         "/" + std::to_string(mods.size()) + " " + Tr("ui.online", "ONLINE");
-    const std::string controllerLabel = InputRouter::DescribeController(input.ControllerBinding());
+    const std::string controllerLabel = input.ExperimentalGamepadEnabled() ?
+        InputRouter::DescribeController(input.ControllerBinding()) : std::string{};
     const std::string shortcutLabel = input.HasKey() && input.KeyboardEnabled() ? input.KeyLabel() :
         !controllerLabel.empty() ? controllerLabel : Tr("ui.hotkey.unbound","Not assigned");
     const std::string keyText =
@@ -1840,6 +1841,12 @@ void DrawRebindModal(const Palette& p) {
 
         if (input.IsRecording()) {
             ImGui::Spacing();
+            bool enabled = input.ExperimentalGamepadEnabled();
+            if (ImGui::Checkbox(Tr("pad.experimental","").c_str(), &enabled) &&
+                !input.SetExperimentalGamepad(enabled)) saveFailed();
+            ImGui::TextWrapped("%s", Tr("pad.experimental_help","").c_str());
+        }
+        if (input.IsRecording() && input.ExperimentalGamepadEnabled()) {
             ImGui::SeparatorText(Tr("pad.controller","").c_str());
             const auto chord = padCandidate ? padCandidate : padBinding;
             const auto padLabel = padCapturing ? Tr("pad.listening","") :
@@ -1870,13 +1877,13 @@ void DrawRebindModal(const Palette& p) {
                 else if (!input.SaveControllerCandidate(true)) saveFailed();
             }
             ImGui::EndDisabled();
-            if (input.HasConfiguredInput()) {
+        }
+        if (input.IsRecording() && input.HasConfiguredInput()) {
                 const bool back = ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false);
                 if (ImGui::Button(Tr("pad.done","").c_str(),ImVec2(-1.f,34.f)) || back) {
                     if (back && padCandidate) input.StopControllerCapture();
                     else input.CancelRebind();
                 }
-            }
         }
         if (!input.IsRecording()) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();

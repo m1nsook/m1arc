@@ -20,13 +20,17 @@ persistent, while button presses are one-shot events.
 The game Present callback supplies the indexed render context entry. M1 Arc
 uses that entry to find the presented swap chain and uses its HWND to
 gate attachment to the foreground game window. DXGI associations are
-stored on the swap chain, and D3D12 device equality is checked with
+stored on the swap chain. The engine-designated direct queue used by 1.1.0
+remains the preferred path when it passes validation and any observed DXGI
+association agrees. D3D12 device equality is checked with
 canonical `IUnknown` identity. Overlay GPU work is submitted on the same
 direct queue and fenced before allocator or resource reuse. The remaining
 render-context layout and RED4ext address hashes are game-version dependent.
 
 The settings document keeps schema version 1. `overlay.controller_shortcut`
 stores an independent XInput button mask with separate trigger bits.
+`overlay.experimental_gamepad` defaults to false. The isolation hook and
+controller polling are installed and started only after opt-in.
 `overlay.keyboard_shortcut_enabled` defaults to true when absent. Existing
 `hotkey` and `hotkey_modifiers` fields retain their meaning.
 

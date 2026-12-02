@@ -26,10 +26,6 @@ void* hwndTarget = nullptr;
 std::mutex installMutex;
 const RED4ext::v1::Sdk* sdk = nullptr;
 RED4ext::v1::PluginHandle handle{};
-constexpr GUID kUnsupportedQueueTag{
-    0x912cd12a, 0x7d37, 0x41b0, {0x90, 0x89, 0x1d, 0xa2, 0x45, 0x25, 0x3e, 0x04}
-};
-
 void* Method(void* object, std::size_t slot) noexcept
 {
     return (*static_cast<void***>(object))[slot];
@@ -48,26 +44,17 @@ HRESULT STDMETHODCALLTYPE OnResizeQueues(IDXGISwapChain3* chain, UINT count,
     const auto hr = resizeHooks[Slot].original(chain, count, width, height, format, flags, masks, queues);
     if (FAILED(hr) || !queues) return hr;
 
-    DXGI_SWAP_CHAIN_DESC desc{};
-    Microsoft::WRL::ComPtr<IUnknown> identity;
-    bool supported = SUCCEEDED(chain->GetDesc(&desc)) && desc.BufferCount &&
-        queues[0] && SUCCEEDED(queues[0]->QueryInterface(IID_PPV_ARGS(&identity)));
-    for (UINT i = 0; supported && i < desc.BufferCount; ++i) {
-        Microsoft::WRL::ComPtr<IUnknown> other;
-        supported = (!masks || masks[i] <= 1) && queues[i] &&
-            SUCCEEDED(queues[i]->QueryInterface(IID_PPV_ARGS(&other))) &&
-            other.Get() == identity.Get();
-    }
-    if (supported) supported = SUCCEEDED(RememberPresentationQueue(*chain, queues[0]));
-    // An explicit rejection marker prevents falling back to the creation queue.
-    chain->SetPrivateData(kUnsupportedQueueTag, supported ? 0u : sizeof(bool),
-                          supported ? nullptr : &supported);
+    RecordResizedQueues(*chain, masks, queues);
     return hr;
 }
 
-void Capture(IDXGISwapChain* chain, IUnknown* queue) noexcept
+void Capture(IDXGISwapChain* chain, IUnknown* source, HWND window) noexcept
 {
-    if (!chain || FAILED(RememberPresentationQueue(*chain, queue))) return;
+    DWORD owner = 0;
+    if (window) GetWindowThreadProcessId(window, &owner);
+    if (!chain || !source || owner != GetCurrentProcessId()) return;
+    Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
+    if (FAILED(source->QueryInterface(IID_PPV_ARGS(&queue)))) return;
     Microsoft::WRL::ComPtr<IDXGISwapChain3> extended;
     if (FAILED(chain->QueryInterface(IID_PPV_ARGS(&extended)))) return;
     // IDXGISwapChain3::ResizeBuffers1, using the SDK-defined COM ABI.
@@ -77,14 +64,19 @@ void Capture(IDXGISwapChain* chain, IUnknown* queue) noexcept
     const ResizeQueues callbacks[] = {
         &OnResizeQueues<0>, &OnResizeQueues<1>, &OnResizeQueues<2>, &OnResizeQueues<3>
     };
-    for (auto& hook : resizeHooks)
-        if (hook.target == target) return;
+    for (const auto& hook : resizeHooks) {
+        if (hook.target != target) continue;
+        RememberPresentationQueue(*chain, queue.Get());
+        return;
+    }
     for (std::size_t i = 0; i < std::size(resizeHooks); ++i) {
         auto& hook = resizeHooks[i];
         if (hook.target) continue;
         if (sdk->hooking->Attach(handle, target, reinterpret_cast<void*>(callbacks[i]),
-                                reinterpret_cast<void**>(&hook.original)))
+                                reinterpret_cast<void**>(&hook.original))) {
             hook.target = target;
+            RememberPresentationQueue(*chain, queue.Get());
+        }
         break;
     }
 }
@@ -93,7 +85,7 @@ HRESULT STDMETHODCALLTYPE OnLegacyCreate(IDXGIFactory* factory, IUnknown* queue,
     DXGI_SWAP_CHAIN_DESC* desc, IDXGISwapChain** chain)
 {
     const auto hr = originalLegacy(factory, queue, desc, chain);
-    if (SUCCEEDED(hr) && chain) Capture(*chain, queue);
+    if (SUCCEEDED(hr) && chain && desc) Capture(*chain, queue, desc->OutputWindow);
     return hr;
 }
 
@@ -102,17 +94,10 @@ HRESULT STDMETHODCALLTYPE OnHwndCreate(IDXGIFactory2* factory, IUnknown* queue, 
     IDXGIOutput* output, IDXGISwapChain1** chain)
 {
     const auto hr = originalHwnd(factory, queue, hwnd, desc, fullscreen, output, chain);
-    if (SUCCEEDED(hr) && chain) Capture(*chain, queue);
+    if (SUCCEEDED(hr) && chain) Capture(*chain, queue, hwnd);
     return hr;
 }
 } // namespace
-
-bool PresentationQueueUnsupported(IDXGISwapChain& chain) noexcept
-{
-    bool marker = false;
-    UINT size = sizeof(marker);
-    return SUCCEEDED(chain.GetPrivateData(kUnsupportedQueueTag, &size, &marker));
-}
 
 bool InstallPresentationHooks(RED4ext::v1::PluginHandle plugin,
                               const RED4ext::v1::Sdk& api) noexcept

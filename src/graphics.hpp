@@ -31,6 +31,7 @@ struct GameFrame {
     IDXGISwapChain4* swapchain = nullptr;
     std::int32_t deviceIndex = 0;
     HWND window = nullptr;
+    ID3D12CommandQueue* legacyQueue = nullptr;
 };
 GameFrame DiscoverGameFrame(std::int32_t deviceIndex) noexcept;
 
@@ -40,7 +41,7 @@ GameFrame DiscoverGameFrame(std::int32_t deviceIndex) noexcept;
 class Renderer final {
 public:
     static Renderer& Get() noexcept;
-    void Present(const GameFrame& frame) noexcept;
+    bool Present(const GameFrame& frame) noexcept;
     void PrepareFrame() noexcept;
     void Reset(bool shutdown = false) noexcept;
     void ResetForChain(IDXGISwapChain* chain) noexcept;
