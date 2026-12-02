@@ -63,7 +63,7 @@ If the issue persists, share the latest session's framework.log from red4ext/log
 
 ## Controller input does not work (1.1.1)
 
-Check that Experimental Gamepad Support is enabled and the controller is exposed through XInput. Ctrl + Shift + F11 remains available for keyboard recovery. With experimental support enabled, hold View + Menu for two seconds for controller recovery. If gameplay actions leak through the panel, disable experimental support and report the issue. ARC_GAMEPAD_ISOLATION_UNAVAILABLE means the supported game XInput import could not be intercepted.
+Check that the optional controller-experiment.enable marker is installed in red4ext/plugins/m1arc/ and that the controller is exposed through XInput. Restart Cyberpunk after installing the marker. Ctrl + Shift + F11 remains available for keyboard recovery. With experimental support enabled, hold View + Menu for two seconds for controller recovery. If gameplay actions leak through the panel, close the game, remove the marker, restart and report the issue. ARC_GAMEPAD_ISOLATION_UNAVAILABLE means the supported game XInput import could not be intercepted.
 
 See [controller configuration](/keybinds). Physical hardware compatibility remains unverified.
 

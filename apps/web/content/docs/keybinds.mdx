@@ -17,18 +17,13 @@ When the panel is closed, normal keyboard and mouse input continue to reach the 
 
 ## Experimental Gamepad Support (1.1.1)
 
-Controller support is disabled by default. Open the shortcut dialog using the key button in the toolbar and enable Experimental Gamepad Support. Clear the setting to stop polling and restore normal gameplay input; the saved chord is retained.
+Controller support is unavailable in the normal installation. Install the separate optional **M1 Arc Controller Experiment** ZIP over the game root after installing M1 Arc 1.1.1. Its only file is:
 
-For controller-only setup, close Cyberpunk and add `"experimental_gamepad": true` to the existing `overlay` object in `red4ext/plugins/m1arc/settings.json`. Preserve the other fields. For a fresh installation only, this minimal configuration can be used:
-
-~~~json
-{
-  "schema": 1,
-  "overlay": { "experimental_gamepad": true },
-  "values": {},
-  "profiles": {}
-}
+~~~text
+red4ext/plugins/m1arc/controller-experiment.enable
 ~~~
+
+M1 Arc checks for the marker once when the plugin starts. There is no JSON setting or in-game opt-in. The controller controls are hidden when the marker is absent. To disable the experiment, close Cyberpunk, delete the marker and restart. Saved controller bindings are retained and keyboard access is restored.
 
 Hold View + Menu for two seconds to open recovery setup with experimental support enabled. The keyboard recovery combination Ctrl + Shift + F11 remains available.
 
