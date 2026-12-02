@@ -118,7 +118,7 @@ inline HRESULT ValidatePresentationQueue(ID3D12Device& device, ID3D12CommandQueu
 // The legacy queue comes specifically from the engine's designated direct-queue
 // field. It remains the compatibility path unless DXGI has evidence for a different queue.
 inline HRESULT SelectPresentationQueue(IDXGISwapChain& chain, ID3D12Device& device,
-    ID3D12CommandQueue* legacy, Microsoft::WRL::ComPtr<ID3D12CommandQueue>& queue,
+    IUnknown* legacySource, Microsoft::WRL::ComPtr<ID3D12CommandQueue>& queue,
     QueueDetails& details, const char*& method, const char*& stage) noexcept
 {
     if (PresentationQueueUnsupported(chain)) {
@@ -130,8 +130,13 @@ inline HRESULT SelectPresentationQueue(IDXGISwapChain& chain, ID3D12Device& devi
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> recorded;
     const bool hasRecorded = SUCCEEDED(ReadRecordedQueue(chain, recorded)) && recorded;
     HRESULT legacyResult = E_NOINTERFACE;
-    if (legacy) {
-        legacyResult = ValidatePresentationQueue(device, *legacy, details, stage);
+    Microsoft::WRL::ComPtr<ID3D12CommandQueue> legacy;
+    if (legacySource) {
+        stage = "queue.invalidLegacy";
+        legacyResult = legacySource->QueryInterface(IID_PPV_ARGS(&legacy));
+    }
+    if (SUCCEEDED(legacyResult) && legacy) {
+        legacyResult = ValidatePresentationQueue(device, *legacy.Get(), details, stage);
         if (SUCCEEDED(legacyResult)) {
             Microsoft::WRL::ComPtr<IUnknown> legacyIdentity, recordedIdentity;
             if (!hasRecorded ||
@@ -160,7 +165,7 @@ inline HRESULT SelectPresentationQueue(IDXGISwapChain& chain, ID3D12Device& devi
         if (SUCCEEDED(validated)) queue = reported;
         return validated;
     }
-    if (legacy) {
+    if (legacySource) {
         method = "redengine.directQueue";
         return legacyResult;
     }

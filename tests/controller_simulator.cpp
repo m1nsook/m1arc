@@ -47,10 +47,10 @@ void ShowChord(ControllerButtons buttons)
 
 bool Confirm(ControllerSession& session, ControllerButtons& binding)
 {
-    if (!ValidControllerShortcut(session.Candidate())) return false;
-    binding = session.Candidate();
-    session.BindingSaved();
-    return true;
+    return session.ConfirmBinding(false, [&](ControllerButtons value) {
+        binding = value;
+        return true;
+    });
 }
 
 int SelfTest()
@@ -75,6 +75,7 @@ int SelfTest()
     update(30);
     samples[slot]->bLeftTrigger = 95;
     update(40);
+    REQUIRE(!session.ConfirmBinding(false, [](ControllerButtons) { return false; }));
     REQUIRE(Confirm(session, binding));
     REQUIRE(binding == (kControllerLT | XINPUT_GAMEPAD_DPAD_DOWN));
 

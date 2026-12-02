@@ -104,6 +104,7 @@ if(WIN32 AND M1ARC_BUILD_STANDALONE_TOOLS)
     add_executable(m1arc_controller_simulator tests/controller_simulator.cpp
         "${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp")
     target_link_libraries(m1arc_controller_simulator PRIVATE m1arc_controller m1arc_imgui d3d11)
+    target_compile_definitions(m1arc_controller_simulator PRIVATE UNICODE _UNICODE)
 endif()
 
 include(CTest)

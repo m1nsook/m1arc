@@ -63,10 +63,4 @@ ControllerSession::Frame ControllerSession::Update(ControllerSamples samples, Co
     return frame;
 }
 
-void ControllerSession::BindingSaved() noexcept
-{
-    for (auto& slot : slots_) slot.press.Reset();
-    capture_.Reset();
-}
-
 } // namespace m1arc

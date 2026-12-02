@@ -26,7 +26,15 @@ public:
     void CancelCapture() noexcept { capture_.Reset(); }
     bool IsCapturing() const noexcept { return capture_.Active(); }
     ControllerButtons Candidate() const noexcept { return capture_.Candidate(); }
-    void BindingSaved() noexcept;
+    template<class Save>
+    bool ConfirmBinding(bool clear, Save save) noexcept
+    {
+        const auto binding = clear ? 0u : Candidate();
+        if ((!clear && !ValidControllerShortcut(binding)) || !save(binding)) return false;
+        for (auto& slot : slots_) slot.press.Reset();
+        capture_.Reset();
+        return true;
+    }
 
 private:
     struct Slot {

@@ -98,7 +98,7 @@ GameFrame DiscoverGameFrame(std::int32_t deviceIndex) noexcept
     frame.deviceIndex = deviceIndex;
     frame.swapchain = swapchain;
     frame.window = desc.OutputWindow;
-    auto* legacyQueue = Read<ID3D12CommandQueue*>(reinterpret_cast<const void*>(context + kDirectQueue));
+    auto* legacyQueue = Read<IUnknown*>(reinterpret_cast<const void*>(context + kDirectQueue));
     if (ValidComObject(legacyQueue)) frame.legacyQueue = legacyQueue;
     return frame;
 }
@@ -142,18 +142,30 @@ void Renderer::FrameMissing(std::int32_t index) noexcept
     if (initialized_ && index == activeIndex_) Reset();
 }
 
-void Renderer::Reset(bool shutdown) noexcept
+bool Renderer::Reset(bool shutdown) noexcept
 {
     std::lock_guard lock(mutex_);
     InputRouter::Get().SetRendererReady(false);
     if (fence_ && lastSubmission_ && device_->GetDeviceRemovedReason() == S_OK) {
-        // A null event blocks in the D3D12 runtime until this submission is
-        // retired. Never release a backbuffer while the overlay is using it.
+        const auto now = GetTickCount64();
+        if (drainRetryAt_ && now < drainRetryAt_ && !shutdown) return false;
         if (FAILED(submissionSignal_))
             submissionSignal_ = queue_->Signal(fence_.Get(), lastSubmission_);
-        if (SUCCEEDED(submissionSignal_) && fence_->GetCompletedValue() < lastSubmission_)
-            fence_->SetEventOnCompletion(lastSubmission_, nullptr);
+        if (SUCCEEDED(submissionSignal_) && fence_->GetCompletedValue() < lastSubmission_) {
+            // A game queue can wait on work that the host submits after this
+            // callback. Bound the wait and retain every live GPU resource.
+            const auto deadline = GetTickCount64() + 200;
+            while (fence_->GetCompletedValue() < lastSubmission_ && GetTickCount64() < deadline)
+                Sleep(1);
+        }
+        if (fence_->GetCompletedValue() < lastSubmission_ && device_->GetDeviceRemovedReason() == S_OK) {
+            if (!drainRetryAt_)
+                RenderBridge::Get().LogWarn("m1arc: ARC_GRAPHICS_DRAIN_DEFERRED overlay resources still in use");
+            drainRetryAt_ = GetTickCount64() + 100;
+            return false;
+        }
     }
+    drainRetryAt_ = 0;
     fence_.Reset();
     lastSubmission_ = 0;
     imguiSubmissions_.fill(0);
@@ -184,6 +196,7 @@ void Renderer::Reset(bool shutdown) noexcept
         ImGui::DestroyContext();
         ownContext_ = false;
     }
+    return true;
 }
 
 bool Renderer::Initialize(const GameFrame& frame) noexcept
@@ -364,7 +377,7 @@ fail:
 void Renderer::PrepareFrame() noexcept
 {
     std::lock_guard lock(mutex_);
-    if (!initialized_) return;
+    if (!initialized_ || drainRetryAt_) return;
     ImGui_ImplWin32_NewFrame(size_);
     InputRouter::Get().FlushWin32Input();
     InputRouter::Get().UpdateGamepads();
@@ -391,8 +404,9 @@ bool Renderer::Present(const GameFrame& frame) noexcept
 {
     std::lock_guard lock(mutex_);
     if (!frame.swapchain || !IsWindow(frame.window)) return false;
-    if (initialized_ && (swapchain_.Get() != frame.swapchain || window_ != frame.window))
-        Reset();
+    if (initialized_ && (drainRetryAt_ || swapchain_.Get() != frame.swapchain ||
+                         window_ != frame.window) && !Reset())
+        return false;
     if (initialized_ && (FAILED(device_->GetDeviceRemovedReason()) || FAILED(submissionSignal_))) {
         Reset();
         return false;
@@ -504,12 +518,17 @@ bool RenderBridge::Install(RED4ext::v1::PluginHandle handle,
         }
     if (!InstallPresentationHooks(handle_, *sdk_))
         LogWarn("m1arc: DXGI factory hooks partially unavailable; using only provable queue associations");
+    active_.store(true);
     LogInfo("m1arc: RED4ext render + game-thread ImGui hooks attached");
     return true;
 }
 void RenderBridge::Uninstall() noexcept
 {
-    Renderer::Get().Reset(true);
+    active_.store(false);
+    {
+        std::lock_guard presentation(PresentationMutex());
+        Renderer::Get().Reset(true);
+    }
     InputRouter::Get().Detach();
     UninstallGamepadIsolation();
     if (sdk_ && sdk_->hooking && sdk_->hooking->Detach) {
@@ -538,9 +557,10 @@ void RenderBridge::Uninstall() noexcept
 void* RenderBridge::OnPresent(std::int32_t* index,std::uint8_t sync,UINT interval)
 {
     auto& bridge=Get();
-    if (index && bridge.originalPresent_ && !PresentationResize::Pending()) {
+    if (index && bridge.active_.load() && !PresentationResize::Pending()) {
         std::lock_guard presentation(PresentationMutex());
-        const auto frame=PresentationResize::Pending() ? GameFrame{} : DiscoverGameFrame(*index);
+        const auto frame=!bridge.active_.load() || PresentationResize::Pending() ?
+            GameFrame{} : DiscoverGameFrame(*index);
         if (frame.window && (frame.window == InputRouter::Get().Window() ||
                              frame.window == GetForegroundWindow())) {
             if (!InputRouter::Get().Attach(frame.window)) {
@@ -560,7 +580,7 @@ void* RenderBridge::OnPresent(std::int32_t* index,std::uint8_t sync,UINT interva
                     bridge.LogInfo("m1arc: game DX12 frame discovered");
                 Renderer::Get().Present(frame);
             }
-        } else if (!frame.swapchain && !PresentationResize::Pending()) {
+        } else if (bridge.active_.load() && !frame.swapchain && !PresentationResize::Pending()) {
             Renderer::Get().FrameMissing(*index);
             if (!bridge.frameMissing_.exchange(true))
                 bridge.LogWarn("m1arc: game renderer not ready; ImGui deferred");
@@ -578,7 +598,9 @@ void* RenderBridge::OnResize(std::uint32_t a,std::uint32_t b,
     PresentationResize resizing;
     {
         std::lock_guard presentation(PresentationMutex());
-        Renderer::Get().Reset();
+        const auto index = Read<std::int32_t>(e);
+        if (index >= 1 && index <= kMaxDevice) Renderer::Get().FrameMissing(index);
+        else Renderer::Get().Reset();
     }
     return bridge.originalResize_ ? bridge.originalResize_(a,b,c,d,e) : nullptr;
 }
@@ -599,7 +621,7 @@ bool RenderBridge::OnStateTick(RED4ext::IGameState* state,
 {
     auto& bridge=Get();
     // This is where the working m1core prepared ImGui, NOT in Present.
-    Renderer::Get().PrepareFrame();
+    if (bridge.active_.load()) Renderer::Get().PrepareFrame();
     const auto index = state ? static_cast<std::size_t>(state->GetType()) : 4u;
     if (index < bridge.originalTicks_.size() && bridge.originalTicks_[index])
         return bridge.originalTicks_[index](state,game);

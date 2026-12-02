@@ -1,4 +1,5 @@
 #include "graphics.hpp"
+#include "input.hpp"
 #include "mod_manifest.hpp"
 #include "presentation_queue.hpp"
 #include "check.hpp"
@@ -129,7 +130,23 @@ int main()
     REQUIRE(!renderer.Present({chainTwo.Get(), 2, two, first.Get()})); // Retry throttled.
     Sleep(1100);
     REQUIRE(renderer.Present({chainTwo.Get(), 2, two, first.Get()}));
-    renderer.Reset(true);
+    renderer.PrepareFrame();
+    REQUIRE(renderer.Present({chainTwo.Get(), 2, two, first.Get()}));
+    InputRouter::Get().ArmFirstRun();
+    REQUIRE(InputRouter::Get().IsOpen());
+    renderer.PrepareFrame();
+
+    // Stall the actual presentation queue until a host-side signal is issued.
+    // The overlay must defer teardown without releasing in-use resources or
+    // blocking the host from submitting that signal.
+    ComPtr<ID3D12Fence> hostFence;
+    REQUIRE(SUCCEEDED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&hostFence))));
+    REQUIRE(SUCCEEDED(second->Wait(hostFence.Get(), 1)));
+    REQUIRE(renderer.Present({chainTwo.Get(), 2, two, first.Get()}));
+    const bool resetWhileStalled = renderer.Reset();
+    REQUIRE(SUCCEEDED(hostFence->Signal(1)));
+    REQUIRE(!resetWhileStalled);
+    REQUIRE(renderer.Reset(true));
     REQUIRE(SUCCEEDED(chainTwo->ResizeBuffers(0, 400, 256, DXGI_FORMAT_UNKNOWN, 0)));
     chainTwo.Reset();
     chainOne.Reset();

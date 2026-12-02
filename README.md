@@ -69,7 +69,7 @@ If the panel cannot open, include `red4ext/logs/m1arc.log`, the game and RED4ext
 - `queue.notDirect` when the selected queue cannot run graphics command lists.
 - `queue.unsupportedNode` or `queue.unsupportedPerBufferQueues` when the presentation queue setup exceeds the renderer's single-node, single-queue support.
 
-Diagnostics include the render device index, adapter and LUID, queue discovery method, available device identities, queue type and node mask, DXGI formats, size, buffer count, HRESULT and device removal reason. Initialization retries are throttled. `ARC_GRAPHICS_READY` reports successful initialization or recovery. Leave other overlays enabled unless you are reproducing a specific, documented interaction.
+Diagnostics include the render device index, adapter and LUID, queue discovery method, available device identities, queue type and node mask, DXGI formats, size, buffer count, HRESULT and device removal reason. Initialization retries are throttled. `ARC_GRAPHICS_READY` reports successful initialization or recovery. `ARC_GRAPHICS_DRAIN_DEFERRED` means an in-flight overlay submission could not be retired within the teardown budget. Leave other overlays enabled unless you are reproducing a specific, documented interaction.
 
 ## Logs and support diagnostics (1.0.1+)
 
@@ -79,7 +79,7 @@ Open M1 Arc, click the clipboard icon in the header, select the affected mod and
 
 ## Development review on Windows
 
-The **M1 Arc native build** workflow can generate a development game-root ZIP, a standalone DX12 integration application, a standalone controller simulator, and a validation report. Run the workflow on the development branch with **development_artifacts** enabled. On a draft PR, applying the **development-build** label also requests those artifacts. The standalone programs are separate downloads and stay outside the game ZIP.
+The **M1 Arc native build** workflow can generate a development game-root ZIP, a standalone DX12 integration application, a standalone controller simulator, and a validation report. Run the workflow on the development branch with **development_artifacts** enabled. The standalone programs are separate downloads and stay outside the game ZIP.
 
 - Run `m1arc_dx12_integration.exe` from a terminal. It creates hidden windows, uses software D3D12 through WARP, and prints results for the same queue selection and renderer used by M1 Arc. It exits with a nonzero status on failure.
 - Run `m1arc_controller_simulator.exe` to see the key map. Hold keys together to simulate a chord. Use **F2** to disconnect or reconnect, **Z** to confirm using simulated A, and **X** for simulated B. Use `--self-test` to run the automated simulation from a terminal.

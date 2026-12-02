@@ -278,13 +278,13 @@ ControllerButtons InputRouter::ControllerCandidate() const noexcept
 bool InputRouter::SaveControllerCandidate(bool clear) noexcept
 {
     std::lock_guard lock(stateMutex_);
-    const auto binding = clear ? 0u : controllerSession_.Candidate();
-    if (!ExperimentalGamepadEnabled() || !IsRecording() || (!clear && !ValidControllerShortcut(binding)) ||
-        !Store().Update([&](nlohmann::json& doc) {
+    if (!ExperimentalGamepadEnabled() || !IsRecording()) return false;
+    if (!controllerSession_.ConfirmBinding(clear, [](ControllerButtons binding) {
+        return Store().Update([binding](nlohmann::json& doc) {
             upgrade::SaveControllerShortcut(doc, binding);
-        })) return false;
+        });
+    })) return false;
     ReadKeyFromSettings();
-    controllerSession_.BindingSaved();
     menuCapture_.Reset();
     return true;
 }

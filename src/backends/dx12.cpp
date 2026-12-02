@@ -72,12 +72,44 @@
 struct ImGui_ImplDX12_FontUpload
 {
     Microsoft::WRL::ComPtr<ID3D12Resource> buffer;
+    Microsoft::WRL::ComPtr<ID3D12Resource> texture;
+    Microsoft::WRL::ComPtr<ID3D12Device> device;
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list;
     Microsoft::WRL::ComPtr<ID3D12Fence> fence;
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
     HRESULT signal = S_OK;
+    std::unique_ptr<ImGui_ImplDX12_FontUpload> next;
 };
+
+// These uploads do not own swap-chain resources. Keep them alive across
+// renderer reset until their queue retires them, without blocking DXGI.
+static std::unique_ptr<ImGui_ImplDX12_FontUpload> g_DeferredFontUploads;
+
+static bool ImGui_ImplDX12_FontUploadRetired(ImGui_ImplDX12_FontUpload& upload)
+{
+    if (upload.fence->GetCompletedValue() >= 1 || FAILED(upload.device->GetDeviceRemovedReason()))
+        return true;
+    if (FAILED(upload.signal)) upload.signal = upload.queue->Signal(upload.fence.Get(), 1);
+    return false;
+}
+
+static bool ImGui_ImplDX12_CollectFontUploads(ID3D12Device* device)
+{
+    bool pending = false;
+    auto* entry = &g_DeferredFontUploads;
+    while (*entry) {
+        auto& upload = **entry;
+        if (ImGui_ImplDX12_FontUploadRetired(upload)) {
+            auto retired = std::move(*entry);
+            *entry = std::move(retired->next);
+        } else {
+            pending |= upload.device.Get() == device;
+            entry = &upload.next;
+        }
+    }
+    return pending;
+}
 
 // DirectX data
 struct ImGui_ImplDX12_Data
@@ -501,7 +533,9 @@ static bool ImGui_ImplDX12_CreateFontsTexture(ID3D12CommandQueue* apCommandQueue
 
         // The subsequent overlay draw uses this same queue, so the copy
         // is ordered before the draw without blocking the Present callback.
+        upload->device = bd->pd3dDevice;
         upload->queue = apCommandQueue;
+        upload->texture = texture;
         ID3D12CommandList* commands[]{upload->list.Get()};
         apCommandQueue->ExecuteCommandLists(1, commands);
         hr = upload->signal = apCommandQueue->Signal(upload->fence.Get(), 1);
@@ -542,6 +576,8 @@ bool ImGui_ImplDX12_CreateDeviceObjects(ID3D12CommandQueue* apCommandQueue)
         return InitFailed("ImGui.DX12.invalidBackendOrQueue", E_INVALIDARG);
     if (bd->pPipelineState)
         ImGui_ImplDX12_InvalidateDeviceObjects();
+    if (ImGui_ImplDX12_CollectFontUploads(bd->pd3dDevice))
+        return InitFailed("DX12.Font.PendingRetirement", DXGI_ERROR_WAS_STILL_DRAWING);
 
     // Create the root signature
     {
@@ -777,20 +813,16 @@ static void ImGui_ImplDX12_DestroyRenderBuffers(ImGui_ImplDX12_RenderBuffers* re
     render_buffers->IndexBufferSize = render_buffers->VertexBufferSize = 0;
 }
 
-static void ImGui_ImplDX12_ReclaimFontUpload(ImGui_ImplDX12_Data& bd, bool wait)
+static void ImGui_ImplDX12_ReclaimFontUpload(ImGui_ImplDX12_Data& bd, bool detach)
 {
     auto* upload = bd.FontUpload;
     if (!upload) return;
-    if (wait && FAILED(upload->signal) && SUCCEEDED(bd.pd3dDevice->GetDeviceRemovedReason()))
-        upload->signal = upload->queue->Signal(upload->fence.Get(), 1);
-    if (wait && SUCCEEDED(upload->signal) && upload->fence->GetCompletedValue() < 1 &&
-        FAILED(upload->fence->SetEventOnCompletion(1, nullptr))) {
-        while (upload->fence->GetCompletedValue() < 1 &&
-               SUCCEEDED(bd.pd3dDevice->GetDeviceRemovedReason()))
-            Sleep(1);
-    }
-    if (wait || upload->fence->GetCompletedValue() >= 1) {
+    if (ImGui_ImplDX12_FontUploadRetired(*upload)) {
         delete upload;
+        bd.FontUpload = nullptr;
+    } else if (detach) {
+        upload->next = std::move(g_DeferredFontUploads);
+        g_DeferredFontUploads.reset(upload);
         bd.FontUpload = nullptr;
     }
 }
@@ -873,6 +905,7 @@ void ImGui_ImplDX12_NewFrame(ID3D12CommandQueue* apCommandQueue)
     ImGui_ImplDX12_Data* bd = ImGui_ImplDX12_GetBackendData();
     IM_ASSERT(bd != nullptr && "Context or backend not initialized! Did you call ImGui_ImplDX12_Init()?");
 
+    ImGui_ImplDX12_CollectFontUploads(bd->pd3dDevice);
     ImGui_ImplDX12_ReclaimFontUpload(*bd, false);
     if (!bd->pPipelineState || !ImGui::GetIO().Fonts->IsBuilt())
         ImGui_ImplDX12_CreateDeviceObjects(apCommandQueue);

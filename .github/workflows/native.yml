@@ -19,7 +19,7 @@ on:
       - ".github/workflows/native.yml"
       - ".github/workflows/release.yml"
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "src/**"
       - "tests/**"
@@ -40,12 +40,9 @@ permissions:
 
 jobs:
   windows-native:
-    if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.action == 'labeled' && github.event.label.name == 'development-build') ||
-      (github.event.action != 'labeled' && !github.event.pull_request.draft)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     env:
-      DEVELOPMENT_ARTIFACTS: ${{ (github.event_name == 'workflow_dispatch' && inputs.development_artifacts) || (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name == 'development-build') }}
+      DEVELOPMENT_ARTIFACTS: ${{ github.event_name == 'workflow_dispatch' && inputs.development_artifacts }}
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4

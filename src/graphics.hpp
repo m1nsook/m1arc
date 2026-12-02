@@ -31,7 +31,7 @@ struct GameFrame {
     IDXGISwapChain4* swapchain = nullptr;
     std::int32_t deviceIndex = 0;
     HWND window = nullptr;
-    ID3D12CommandQueue* legacyQueue = nullptr;
+    IUnknown* legacyQueue = nullptr;
 };
 GameFrame DiscoverGameFrame(std::int32_t deviceIndex) noexcept;
 
@@ -43,7 +43,7 @@ public:
     static Renderer& Get() noexcept;
     bool Present(const GameFrame& frame) noexcept;
     void PrepareFrame() noexcept;
-    void Reset(bool shutdown = false) noexcept;
+    bool Reset(bool shutdown = false) noexcept;
     void ResetForChain(IDXGISwapChain* chain) noexcept;
     void FrameMissing(std::int32_t index) noexcept;
 private:
@@ -65,6 +65,7 @@ private:
     std::array<UINT64, DXGI_MAX_SWAP_CHAIN_BUFFERS> imguiSubmissions_{};
     UINT imguiFrame_ = 0;
     HRESULT submissionSignal_ = S_OK;
+    std::uint64_t drainRetryAt_ = 0;
     Microsoft::WRL::ComPtr<ID3D12Device> device_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> descriptors_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> targets_;
@@ -114,6 +115,7 @@ private:
     PresentFn originalPresent_ = nullptr;
     ResizeFn originalResize_ = nullptr;
     ShutdownFn originalShutdown_ = nullptr;
+    std::atomic_bool active_{false};
     std::atomic_bool frameFound_{false};
     std::atomic_bool frameMissing_{false};
     std::atomic_bool inputAttachFailed_{false};

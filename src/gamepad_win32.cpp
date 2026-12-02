@@ -8,6 +8,7 @@
 namespace m1arc {
 namespace {
 std::atomic<GamepadPoller::GetState> originalGamePoll{nullptr};
+std::atomic_bool gameImportInstalled{false};
 std::mutex isolationMutex;
 void** gameImport = nullptr;
 
@@ -66,7 +67,7 @@ GamepadPoller::~GamepadPoller()
 
 bool GamepadPoller::Read(unsigned slot, std::uint64_t now, XINPUT_GAMEPAD& pad) noexcept
 {
-    const auto original = originalGamePoll.load();
+    const auto original = gameImportInstalled.load() ? originalGamePoll.load() : nullptr;
     if (!original && !searched_) {
         searched_ = true;
         constexpr const wchar_t* libraries[]{L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll"};
@@ -100,6 +101,7 @@ bool InstallGamepadIsolation() noexcept
     originalGamePoll.store(reinterpret_cast<GamepadPoller::GetState>(original));
     if (!ReplaceImport(slot, original, reinterpret_cast<void*>(&PollForGame))) return false;
     gameImport = slot;
+    gameImportInstalled.store(true);
     return true;
 }
 
@@ -107,8 +109,10 @@ void UninstallGamepadIsolation() noexcept
 {
     std::lock_guard lock(isolationMutex);
     if (gameImport && ReplaceImport(gameImport, reinterpret_cast<void*>(&PollForGame),
-                                    reinterpret_cast<void*>(originalGamePoll.load())))
+                                    reinterpret_cast<void*>(originalGamePoll.load()))) {
         gameImport = nullptr;
+        gameImportInstalled.store(false);
+    }
     // A later hook can retain our thunk. Leave its chain intact and rely on
     // InputRouter's enable gate to return untouched gameplay input.
 }
