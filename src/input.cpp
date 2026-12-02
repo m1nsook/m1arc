@@ -206,7 +206,7 @@ void InputRouter::UpdateGamepads() noexcept
     if (!isolationAttempted_) {
         isolationAttempted_ = true;
         if (!InstallGamepadIsolation())
-            RenderBridge::Get().LogWarn("m1arc: ARC_GAMEPAD_ISOLATION_UNAVAILABLE game XInputGetState import not intercepted");
+            RenderBridge::Get().LogWarn("[Input] ARC_GAMEPAD_ISOLATION_UNAVAILABLE game XInputGetState import not intercepted");
     }
     const auto now = GetTickCount64();
     ControllerSamples samples{};
@@ -435,7 +435,7 @@ bool InputRouter::ConfirmCandidate() noexcept
     if (!Store().Update([&](nlohmann::json& data) {
         upgrade::SaveShortcut(data,candidate);
     })) {
-        const auto reason = "m1arc: ARC_SHORTCUT_SAVE_FAILED: " + Store().LastError();
+        const auto reason = "[Input] ARC_SHORTCUT_SAVE_FAILED: " + Store().LastError();
         RenderBridge::Get().LogWarn(reason.c_str());
         return false;
     }

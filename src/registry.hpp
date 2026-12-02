@@ -91,6 +91,7 @@ public:
     void SetDiagnosticEnvironment(std::string gameBuild,std::string loaderBuild);
     void AddStartupDiagnostic(std::string message);
     void SetRefreshDiagnostics(std::vector<std::string> messages);
+    void SetGraphicsDiagnostics(std::vector<std::string> messages);
     [[nodiscard]] std::string DiagnosticReport(std::string_view mod) const;
     [[nodiscard]] std::optional<nlohmann::json> Get(std::string_view mod, std::string_view key) const;
     bool Set(std::string_view mod, std::string_view key, const nlohmann::json& value);
@@ -121,6 +122,7 @@ private:
     std::string gameBuild_="unknown",loaderBuild_="unknown";
     std::vector<std::string> startupDiagnostics_;
     std::vector<std::string> refreshDiagnostics_;
+    std::vector<std::string> graphicsDiagnostics_;
     StateStore& store_;
     mutable std::mutex mutex_;
     std::unordered_map<std::string, ModView> mods_;

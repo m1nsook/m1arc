@@ -83,6 +83,12 @@ Open M1 Arc, click the clipboard icon in the header, select the affected mod and
 
 [Logs and diagnostics guide](https://m1nsook.github.io/m1arc/diagnostics)
 
+## Local log files (1.1.1)
+
+Each game session creates a new folder under `red4ext/logs/m1arc-logs/` containing `framework.log` and individual `mods/mod-<id>.log` files for registered mods that produce diagnostics. The framework file includes system, graphics and initialization messages. Daemon's optional bridge traces stay in its own mod log and are suppressed when disabled. M1 Arc continues to use RED4ext's own logger for framework messages; its format is controlled by RED4ext.
+
+These are local files only; M1 Arc does not upload them. The system summary includes Windows build, CPU, logical processors, physical RAM, graphics adapter, VRAM and display diagnostics. Borderless mode is estimated from window geometry, not read from the game's settings. Logs are best effort; per session framework output is capped at 2 MiB, each mod at 512 KiB and combined mod output at 6 MiB. Older session folders can be deleted manually. Clearing in-panel history does not delete disk logs. Review logs before sharing, particularly mod-authored messages.
+
 ## Development review on Windows
 
 The **M1 Arc native build** workflow can generate a development game-root ZIP, a standalone DX12 integration application, a standalone controller simulator, and a validation report. Run the workflow on the development branch with **development_artifacts** enabled. The standalone programs are separate downloads and stay outside the game ZIP.

@@ -16,6 +16,8 @@ int main() {
     REQUIRE(!ParseLogLevel("bad"));
     registry.SetDiagnosticEnvironment("3.0.88.46235","test-loader");
     registry.AddStartupDiagnostic("ARC_MANIFEST_REJECTED: bad.mod: invalid settings.json");
+    registry.SetGraphicsDiagnostics({"old graphics"});
+    registry.SetGraphicsDiagnostics({"ARC_GRAPHICS_READY","Display mode: windowed"});
     REQUIRE(!registry.Set("one","not_registered",true));
     REQUIRE(!registry.Set("one","enabled","bad"));
     REQUIRE(!registry.Set("one","enabled",false)); // unconfigured store
@@ -25,6 +27,8 @@ int main() {
     REQUIRE(report.find("ARC_SETTING_INVALID")!=std::string::npos);
     REQUIRE(report.find("ARC_SETTING_SAVE_FAILED")!=std::string::npos);
     REQUIRE(report.find("ARC_MANIFEST_REJECTED")!=std::string::npos);
+    REQUIRE(report.find("ARC_GRAPHICS_READY")!=std::string::npos);
+    REQUIRE(report.find("old graphics")==std::string::npos);
     REQUIRE(registry.DiagnosticReport("two").find("ARC_SETTING_INVALID")==std::string::npos);
     REQUIRE(registry.DiagnosticReport("").find("ARC_MANIFEST_REJECTED")!=std::string::npos);
     REQUIRE(registry.ClearLogs("one"));

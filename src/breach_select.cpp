@@ -63,9 +63,9 @@ std::atomic<SelectorStatus> g_status{SelectorStatus::Uninitialized};
 std::atomic<int> g_lastActionState{-1};
 
 void ActionState(int state,const char* message) noexcept {
+    if (!SkipBreachEnabled()) return;
     const int previous=g_lastActionState.exchange(state,std::memory_order_acq_rel);
     if (previous!=state) {
-        m1arc::RenderBridge::Get().LogInfo(message);
         try {
             (void)m1arc::Settings().AppendLog("m1nsook.skipbreach",
                 state==0 ? m1arc::LogLevel::Info : m1arc::LogLevel::Warning,message);
@@ -216,7 +216,9 @@ void SelectCell(RED4ext::IScriptable*,
     std::snprintf(detail,sizeof(detail),
                   "[Skip Breach] Native cell dispatch row=%d col=%d; awaiting game acknowledgement",
                   static_cast<int>(position.X),static_cast<int>(position.Y));
-    m1arc::RenderBridge::Get().LogInfo(detail);
+    try {
+        (void)m1arc::Settings().AppendLog("m1nsook.skipbreach",m1arc::LogLevel::Debug,detail);
+    } catch (...) {}
     selector(context,&position);
     *output=true; // means dispatched; REDscript still awaits acknowledgement
 }
@@ -288,8 +290,10 @@ void ClickAt(RED4ext::IScriptable*,
         ActionState(15,"m1arc Breach: physical click rejected (Win32 input failed)");
         return;
     }
-    m1arc::RenderBridge::Get().LogInfo(
-        "[Skip Breach] Physical grid click sent; awaiting native OnPositionSelected acknowledgement");
+    try {
+        (void)m1arc::Settings().AppendLog("m1nsook.skipbreach",m1arc::LogLevel::Debug,
+            "Physical grid click sent; awaiting native OnPositionSelected acknowledgement");
+    } catch (...) {}
     *output=true; // SendInput submitted, NEVER proof that a cell was accepted
 }
 
@@ -300,7 +304,7 @@ void AvailableNative(RED4ext::IScriptable*,
 }
 
 // Explicitly opt-in addon diagnostic bridge, NOT a new scripting runtime.
-// The script logs into the same RED4ext M1 Arc log as native dispatch.
+// Route addon traces only to its own registered, enabled mod's session log.
 // Keep a hard byte cap so malformed mods cannot flood the logger.
 void TraceNative(RED4ext::IScriptable*,
                  RED4ext::CStackFrame* frame,bool* output,std::int64_t) {
@@ -309,14 +313,15 @@ void TraceNative(RED4ext::IScriptable*,
     frame->code++;
     if (output) *output=false;
     const char* text=message.c_str();
-    if (!text) return;
+    if (!text || !SkipBreachEnabled()) return;
     std::size_t bytes=0;
     while (bytes<480 && text[bytes]) ++bytes;
     if (bytes==0) return;
-    std::string line="[Skip Breach] ";
-    line.append(text,bytes);
-    m1arc::RenderBridge::Get().LogInfo(line.c_str());
-    if (output) *output=true;
+    try {
+        const bool ok=m1arc::Settings().AppendLog("m1nsook.skipbreach",m1arc::LogLevel::Debug,
+                                               std::string_view(text,bytes));
+        if (output) *output=ok;
+    } catch (...) {}
 }
 } // namespace
 

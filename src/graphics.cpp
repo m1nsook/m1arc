@@ -4,6 +4,9 @@
 #include "gamepad_win32.hpp"
 #include "presentation_hooks.hpp"
 #include "presentation_queue.hpp"
+#include "diagnostic_labels.hpp"
+#include "disk_logs.hpp"
+#include "registry.hpp"
 #include "ui.hpp"
 #include "backends/dx12.h"
 #include "backends/win32.h"
@@ -28,6 +31,52 @@ constexpr std::size_t kDeviceStride = 0xB0;
 constexpr std::size_t kDirectQueue = 0x14104D0;
 constexpr int kMaxDevice = 48;
 std::atomic_uint pendingResizes{0};
+
+const char* FormatName(DXGI_FORMAT format) noexcept {
+    switch (format) {
+    case DXGI_FORMAT_R8G8B8A8_UNORM: return "RGBA8_UNORM";
+    case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB: return "RGBA8_SRGB";
+    case DXGI_FORMAT_B8G8R8A8_UNORM: return "BGRA8_UNORM";
+    case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB: return "BGRA8_SRGB";
+    case DXGI_FORMAT_R10G10B10A2_UNORM: return "RGB10A2_UNORM";
+    case DXGI_FORMAT_R16G16B16A16_FLOAT: return "RGBA16_FLOAT";
+    default: return "unknown/other";
+    }
+}
+const char* QueueTypeName(D3D12_COMMAND_LIST_TYPE type) noexcept {
+    switch (type) {
+    case D3D12_COMMAND_LIST_TYPE_DIRECT: return "DIRECT";
+    case D3D12_COMMAND_LIST_TYPE_COMPUTE: return "COMPUTE";
+    case D3D12_COMMAND_LIST_TYPE_COPY: return "COPY";
+    default: return "other";
+    }
+}
+void DescribeDisplay(IDXGISwapChain* chain,HWND window,char* buffer,std::size_t size) noexcept {
+    BOOL fullscreen=FALSE;
+    const bool known=chain && SUCCEEDED(chain->GetFullscreenState(&fullscreen,nullptr));
+    RECT client{};
+    MONITORINFO monitor{};
+    monitor.cbSize=sizeof(monitor);
+    bool geometry=false, fills=false, framed=false;
+    if (IsWindow(window) && GetClientRect(window,&client)) {
+        POINT first{client.left,client.top}, last{client.right,client.bottom};
+        const auto display=MonitorFromWindow(window,MONITOR_DEFAULTTONULL);
+        geometry=display && GetMonitorInfoW(display,&monitor) &&
+                 ClientToScreen(window,&first) && ClientToScreen(window,&last);
+        if (geometry) {
+            fills=first.x==monitor.rcMonitor.left && first.y==monitor.rcMonitor.top &&
+                  last.x==monitor.rcMonitor.right && last.y==monitor.rcMonitor.bottom;
+            const auto style=GetWindowLongPtrW(window,GWL_STYLE);
+            framed=(style&WS_CAPTION)==WS_CAPTION || (style&WS_THICKFRAME)!=0;
+        }
+    }
+    std::snprintf(buffer,size,"[Display] Mode: %s | Monitor: %ldx%ld | Focus: %s",
+        diagnostics::DisplayMode(known,fullscreen!=FALSE,geometry,fills,framed),
+        geometry ? monitor.rcMonitor.right-monitor.rcMonitor.left : 0L,
+        geometry ? monitor.rcMonitor.bottom-monitor.rcMonitor.top : 0L,
+        IsWindow(window) && GetForegroundWindow()==window ? "foreground" : "not foreground/unknown");
+}
+
 
 // The same REDengine device layout and resolver hashes as the verified
 // m1core/core/src/reverse/RenderContext.h + D3D12_Hooks.cpp.
@@ -160,7 +209,7 @@ bool Renderer::Reset(bool shutdown) noexcept
         }
         if (fence_->GetCompletedValue() < lastSubmission_ && device_->GetDeviceRemovedReason() == S_OK) {
             if (!drainRetryAt_)
-                RenderBridge::Get().LogWarn("m1arc: ARC_GRAPHICS_DRAIN_DEFERRED overlay resources still in use");
+                RenderBridge::Get().LogWarn("[Graphics] ARC_GRAPHICS_DRAIN_DEFERRED overlay resources still in use");
             drainRetryAt_ = GetTickCount64() + 100;
             return false;
         }
@@ -219,27 +268,33 @@ bool Renderer::Initialize(const GameFrame& frame) noexcept
         char adapterName[384]{};
         WideCharToMultiByte(CP_UTF8,0,adapterDesc.Description,-1,adapterName,
                             sizeof(adapterName),nullptr,nullptr);
-        char message[1024]{};
-        std::snprintf(message, sizeof(message),
-            "m1arc: %s stage=%s HRESULT=0x%08lX deviceRemoved=0x%08lX attempt=%llu "
-            "renderIndex=%d adapter=\"%s\" luid=%08lX:%08lX swapDevice=%p queueDevice=%p "
-            "queueMethod=%s queueType=%d queueNodeMask=0x%X queueLuid=%08lX:%08lX "
-            "swapchainFormat=%u rtvFormat=%u buffers=%u size=%ux%u%s",
-            success ? "ARC_GRAPHICS_READY" : "ARC_GRAPHICS_INIT_FAILED", stage,
-            static_cast<unsigned long>(hr),
+        char status[384]{}, gpu[640]{}, display[256]{}, chain[320]{}, queue[512]{};
+        std::snprintf(status,sizeof(status),"[Graphics] %s | Stage: %s | Attempt: %llu | HRESULT: 0x%08lX | Device removed: 0x%08lX%s",
+            success ? "ARC_GRAPHICS_READY" : "ARC_GRAPHICS_INIT_FAILED",stage,
+            static_cast<unsigned long long>(retry_.Attempts()),static_cast<unsigned long>(hr),
             static_cast<unsigned long>(device_ ? device_->GetDeviceRemovedReason() : S_OK),
-            static_cast<unsigned long long>(retry_.Attempts()), frame.deviceIndex, adapterName,
-            static_cast<unsigned long>(queueDetails.adapter.HighPart),
-            static_cast<unsigned long>(queueDetails.adapter.LowPart),
-            static_cast<void*>(queueDetails.swapDevice.Get()), static_cast<void*>(queueDetails.queueDevice.Get()),
-            method, queueDetails.queueDevice ? static_cast<int>(queueDetails.desc.Type) : -1, queueDetails.desc.NodeMask,
-            static_cast<unsigned long>(queueDetails.queueAdapter.HighPart),
-            static_cast<unsigned long>(queueDetails.queueAdapter.LowPart),
-            static_cast<unsigned>(desc.BufferDesc.Format), static_cast<unsigned>(rtvFormat),
-            desc.BufferCount, desc.BufferDesc.Width, desc.BufferDesc.Height,
-            success ? "" : "; retrying");
-        if (success) RenderBridge::Get().LogInfo(message);
-        else RenderBridge::Get().LogWarn(message);
+            success ? "" : " | Retrying");
+        std::snprintf(gpu,sizeof(gpu),"[Graphics] GPU: %s | Dedicated VRAM: %llu MiB | Adapter LUID: %08lX:%08lX | Render index: %d",
+            adapterName[0] ? adapterName : "unknown",
+            static_cast<unsigned long long>(adapterDesc.DedicatedVideoMemory/(1024ull*1024ull)),
+            static_cast<unsigned long>(queueDetails.adapter.HighPart),static_cast<unsigned long>(queueDetails.adapter.LowPart),frame.deviceIndex);
+        DescribeDisplay(frame.swapchain,frame.window,display,sizeof(display));
+        std::snprintf(chain,sizeof(chain),"[Graphics] Swap chain: %ux%u | Buffers: %u | Format: %s (%u) | RTV: %s (%u)",
+            desc.BufferDesc.Width,desc.BufferDesc.Height,desc.BufferCount,FormatName(desc.BufferDesc.Format),
+            static_cast<unsigned>(desc.BufferDesc.Format),FormatName(rtvFormat),static_cast<unsigned>(rtvFormat));
+        std::snprintf(queue,sizeof(queue),"[Graphics] Queue: %s | Type: %s (%d) | Node mask: 0x%X | Device match: %s | Queue LUID: %08lX:%08lX",
+            method,queueDetails.queueDevice ? QueueTypeName(queueDetails.desc.Type) : "unknown",
+            queueDetails.queueDevice ? static_cast<int>(queueDetails.desc.Type) : -1,queueDetails.desc.NodeMask,
+            diagnostics::IdentityMatch(queueDetails.swapDevice.Get()!=nullptr,queueDetails.queueDevice.Get()!=nullptr,
+                                       queueDetails.swapDevice.Get()==queueDetails.queueDevice.Get()),
+            static_cast<unsigned long>(queueDetails.queueAdapter.HighPart),static_cast<unsigned long>(queueDetails.queueAdapter.LowPart));
+        const auto log=[&](const char* line) {
+            if (success) RenderBridge::Get().LogInfo(line);
+            else RenderBridge::Get().LogWarn(line);
+        };
+        log(status); log(gpu); log(display); log(chain); log(queue);
+        try { Settings().SetGraphicsDiagnostics({status,gpu,display,chain,queue}); }
+        catch (...) { /* Never fail rendering because of diagnostics. */ }
     };
     retry_.BeginAttempt();
     const char* stage = "frame";
@@ -467,11 +522,13 @@ RenderBridge& RenderBridge::Get() noexcept
 }
 void RenderBridge::LogInfo(const char* text) const noexcept
 {
+    if (text) LocalLogs().Framework("INFO",text);
     if (sdk_ && sdk_->logger && sdk_->logger->Info)
         sdk_->logger->Info(handle_,text);
 }
 void RenderBridge::LogWarn(const char* text) const noexcept
 {
+    if (text) LocalLogs().Framework("WARNING",text);
     if (sdk_ && sdk_->logger && sdk_->logger->Warn)
         sdk_->logger->Warn(handle_,text);
 }
@@ -493,7 +550,7 @@ bool RenderBridge::Install(RED4ext::v1::PluginHandle handle,
     if (!presentAddress_ || !resizeAddress_ || !shutdownAddress_ ||
         std::any_of(tickAddresses_.begin(),tickAddresses_.end(),
             [](auto* address){ return !address; })) {
-        LogWarn("m1arc: required RED4ext game symbols missing; overlay disabled safely");
+        LogWarn("[Graphics] Required RED4ext game symbols missing; overlay disabled safely");
         Uninstall();
         return false;
     }
@@ -517,9 +574,9 @@ bool RenderBridge::Install(RED4ext::v1::PluginHandle handle,
             return false;
         }
     if (!InstallPresentationHooks(handle_, *sdk_))
-        LogWarn("m1arc: DXGI factory hooks partially unavailable; using only provable queue associations");
+        LogWarn("[Graphics] DXGI factory hooks partially unavailable; using only provable queue associations");
     active_.store(true);
-    LogInfo("m1arc: RED4ext render + game-thread ImGui hooks attached");
+    LogInfo("[Graphics] Render and game-thread hooks attached");
     return true;
 }
 void RenderBridge::Uninstall() noexcept
@@ -568,22 +625,22 @@ void* RenderBridge::OnPresent(std::int32_t* index,std::uint8_t sync,UINT interva
                 if (!bridge.inputAttachFailed_.exchange(true)) {
                     char message[160]{};
                     std::snprintf(message, sizeof(message),
-                        "m1arc: ARC_INPUT_ATTACH_FAILED Win32 error=%lu; retrying",
+                        "[Input] ARC_INPUT_ATTACH_FAILED Win32 error=%lu; retrying",
                         static_cast<unsigned long>(error));
                     bridge.LogWarn(message);
                 }
                 InputRouter::Get().SetRendererReady(false);
             } else {
                 if (bridge.inputAttachFailed_.exchange(false))
-                    bridge.LogInfo("m1arc: input window attachment recovered");
+                    bridge.LogInfo("[Input] Window attachment recovered");
                 if (!bridge.frameFound_.exchange(true))
-                    bridge.LogInfo("m1arc: game DX12 frame discovered");
+                    bridge.LogInfo("[Graphics] Game DX12 frame discovered");
                 Renderer::Get().Present(frame);
             }
         } else if (bridge.active_.load() && !frame.swapchain && !PresentationResize::Pending()) {
             Renderer::Get().FrameMissing(*index);
             if (!bridge.frameMissing_.exchange(true))
-                bridge.LogWarn("m1arc: game renderer not ready; ImGui deferred");
+                bridge.LogWarn("[Graphics] Game renderer not ready; ImGui deferred");
         }
     }
     return bridge.originalPresent_ ?
@@ -626,7 +683,7 @@ bool RenderBridge::OnStateTick(RED4ext::IGameState* state,
     if (index < bridge.originalTicks_.size() && bridge.originalTicks_[index])
         return bridge.originalTicks_[index](state,game);
     // An unexpected engine state must not prevent the original tick.
-    bridge.LogWarn("m1arc: unexpected game state in tick hook");
+    bridge.LogWarn("[Lifecycle] Unexpected game state in tick hook");
     return true;
 }
 

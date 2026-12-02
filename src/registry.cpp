@@ -1,4 +1,5 @@
 #include "registry.hpp"
+#include "disk_logs.hpp"
 #include "setting_rules.hpp"
 
 #include <algorithm>
@@ -93,6 +94,7 @@ try {
     }
     if (logs_.size()>=kLogsTotal) logs_.pop_front();
     logs_.push_back({std::string(mod),timestamp,level,std::move(clean)});
+    LocalLogs().Mod(mod,LogLevelName(level),logs_.back().message);
     return true;
 } catch (...) { return false; }
 
@@ -140,6 +142,13 @@ void Registry::SetRefreshDiagnostics(std::vector<std::string> messages)
     if (messages.size()>257) messages.resize(257);
     refreshDiagnostics_=std::move(messages);
 }
+void Registry::SetGraphicsDiagnostics(std::vector<std::string> messages)
+{
+    std::lock_guard guard(mutex_);
+    if (messages.size()>8) messages.resize(8);
+    for (auto& line:messages) if (line.size()>kLogMessageBytes) line.resize(kLogMessageBytes);
+    graphicsDiagnostics_=std::move(messages);
+}
 std::string Registry::DiagnosticReport(std::string_view mod) const
 {
     std::lock_guard guard(mutex_);
@@ -171,6 +180,10 @@ std::string Registry::DiagnosticReport(std::string_view mod) const
     result+="\nFRAMEWORK STARTUP DIAGNOSTICS\n";
     if (startupDiagnostics_.empty()) result+="No startup diagnostics recorded.\n";
     for (const auto& line:startupDiagnostics_) result+=line+"\n";
+    if (!graphicsDiagnostics_.empty()) {
+        result+="\nLATEST GRAPHICS DIAGNOSTICS\n";
+        for (const auto& line:graphicsDiagnostics_) result+=line+"\n";
+    }
     if (!refreshDiagnostics_.empty()) {
         result+="\nLATEST MANIFEST REFRESH\n";
         for (const auto& line:refreshDiagnostics_) result+=line+"\n";
