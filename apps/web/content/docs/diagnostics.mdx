@@ -35,6 +35,12 @@ Refresh results appear in the support report. ARC_REFRESH_REJECTED identifies in
 
 **Compatibility:** Features marked 1.1.0 require M1 Arc 1.1.0 or later. Existing format-1 definitions remain supported. See [what changed in 1.1.0](/development).
 
+## Dedicated local log files (1.1.1)
+
+Each game session creates a folder inside `red4ext/logs/m1arc-logs/` with `framework.log` and individual files in `mods/` (named `mod-<id>.log`). The framework log records Windows build, CPU, logical processors, physical RAM, graphics adapter, VRAM and display diagnostics. Mod logs contain messages routed through M1 Arc, including registered mod activity and the native logging API.
+
+These files remain available after the game exits. Clearing the in-panel log only clears its in-memory history. Logs stay local; M1 Arc does not upload them. Output is bounded per session: 2 MiB for framework output, 512 KiB per mod and 6 MiB combined for mods. Delete older session folders manually when no longer needed. Review files before sharing, especially mod-authored messages.
+
 ## Graphics initialization diagnostics (1.1.1)
 
 If M1 Arc cannot open, the disk log is more useful than the in-panel report. Look for ARC_GRAPHICS_INIT_FAILED and ARC_GRAPHICS_READY. The expanded graphics diagnostics include the render device index, adapter and LUID, queue discovery method, device identities, queue type and node mask, formats, dimensions, HRESULT and device removal reason. ARC_GRAPHICS_DRAIN_DEFERRED indicates GPU work could not retire within the teardown budget.
@@ -96,7 +102,7 @@ An action consumed by REDscript is **not** proof of gameplay success. M1 Arc can
 
 ### Retention and limitations
 
-History is held in memory for the current game session: up to 256 entries per mod, 4096 globally, with older entries evicted when limits are reached. Restarting the game clears the session history. Copy diagnostics before restarting when possible.
+History is held in memory for the current game session: up to 256 entries per mod, 4096 globally, with older entries evicted when limits are reached. Restarting the game clears the in-panel session history. From 1.1.1, the dedicated disk log files persist separately. Copy diagnostics before restarting when possible.
 
 The viewer is not a crash dump, automatic log-file importer or replacement for RED4ext/REDscript logs. If the game or overlay cannot start, use the original framework log files and [troubleshooting guide](/troubleshooting).
 
