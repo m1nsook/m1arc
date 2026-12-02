@@ -113,6 +113,11 @@ if(BUILD_TESTING)
     target_include_directories(m1arc_controller_shortcut_tests PRIVATE src)
     add_test(NAME controller_shortcut COMMAND m1arc_controller_shortcut_tests)
     if(WIN32)
+        add_executable(m1arc_gamepad_navigation_tests tests/gamepad_navigation_tests.cpp)
+        target_link_libraries(m1arc_gamepad_navigation_tests PRIVATE m1arc_imgui)
+        target_compile_definitions(m1arc_gamepad_navigation_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+        add_test(NAME gamepad_navigation COMMAND m1arc_gamepad_navigation_tests)
+
         # Reuse the working m1core click tests with a replaceable backend.
         # This target never clicks the OS cursor while running in CI.
         add_executable(m1arc_mouse_click_tests

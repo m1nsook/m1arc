@@ -45,7 +45,7 @@ jobs:
       - name: Run native settings and persistence tests
         shell: pwsh
         run: |
-          ctest --test-dir build -C Release --output-on-failure
+          ctest --test-dir build -C Release --verbose
           if ($LASTEXITCODE -ne 0) { throw "Native tests failed" }
       - name: Check M1 Arc REDscript declarations with pinned upstream CLI
         shell: pwsh

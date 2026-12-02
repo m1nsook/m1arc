@@ -315,6 +315,7 @@ void RequestAction(const ModView& mod,const std::string& id,const std::string& l
 }
 
 bool& LogsMode() { static bool value=false; return value; }
+bool& CloseAfterGamepadRelease() { static bool value=false; return value; }
 std::string& PendingLogClear() { static std::string value; return value; }
 
 void DrawHeader(const Palette& p, const std::vector<ModView>& mods, bool& refreshRequested,bool& searchRequested) {
@@ -447,8 +448,18 @@ void DrawHeader(const Palette& p, const std::vector<ModView>& mods, bool& refres
                                  Tr("ui.logs_switch_help","View diagnostic logs for the selected mod."),p);
     ImGui::SetCursorScreenPos(ImVec2(origin.x+statusX,origin.y+rightY+8.f));
     ImGui::TextUnformatted(status.c_str());
-    if (action(closeLabel.c_str(),closeX,rightY,closeWidth))
+    auto& closeWhenReleased = CloseAfterGamepadRelease();
+    const bool gamepadConfirmDown = ImGui::IsKeyDown(ImGuiKey_GamepadFaceDown);
+    if (action(closeLabel.c_str(),closeX,rightY,closeWidth)) {
+        const auto source = ImGui::GetCurrentContext()->NavInputSource;
+        if (source == ImGuiInputSource_Gamepad && gamepadConfirmDown) closeWhenReleased = true;
+        else input.Close();
+    }
+    // Keep ownership until the gamepad button used to close has been released.
+    if (closeWhenReleased && !gamepadConfirmDown) {
+        closeWhenReleased = false;
         input.Close();
+    }
     ImGui::PopStyleColor();
     ImGui::SetCursorScreenPos(ImVec2(origin.x,origin.y+height));
 }
@@ -2149,6 +2160,7 @@ void DrawQuickSearch(const Palette& p,const std::vector<ModView>& mods,const std
 void DrawArcUI() {
     auto& input = InputRouter::Get();
     if (!input.IsOpen()) {
+        CloseAfterGamepadRelease() = false;
         input.SetTextEntryActive(false);
         // First-run/recovery Save closes the panel; feedback must still be visible.
         auto* viewport=ImGui::GetMainViewport();
