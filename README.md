@@ -16,7 +16,7 @@ Native in-game settings menu for Cyberpunk 2077 mods, built with RED4ext and Dea
 
 M1 Arc is a configuration framework. Install compatible mods and their individual requirements to access gameplay features. CET is not required by the framework itself.
 
-For Cyberpunk 2077 2.50, keep M1 Arc 1.1.1 with RED4ext 1.31.1. The 1.1.2 build targets 2.51 explicitly; in-game validation is required before release. The optional Skip Breach input bridge remains disabled on 2.51 until its game-specific selector is verified. Existing native declarations and manifest format are unchanged.
+For Cyberpunk 2077 2.50, keep M1 Arc 1.1.1 with RED4ext 1.31.1. The 1.1.2 development build uses the experimental 2.51 SDK candidate from [upstream PR #241](https://github.com/wopss/RED4ext.SDK/pull/241); it is not an official SDK release. In-game validation is required before release. The optional Skip Breach input bridge remains disabled on 2.51 until its game-specific selector is verified. Existing native declarations and manifest format are unchanged.
 
 ## Updating
 

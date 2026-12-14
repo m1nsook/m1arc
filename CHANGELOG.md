@@ -2,7 +2,8 @@
 
 ## 1.1.2 — Unreleased
 
-- Target Cyberpunk 2077 2.51 (executable 3.0.88.65183) and RED4ext 1.32.0 explicitly, retaining the existing SDK pin.
+- Target Cyberpunk 2077 2.51 (executable 3.0.88.65183) and RED4ext 1.32.0 explicitly.
+- Replace the incompatible 2.50 SDK with the pinned upstream 2.51 SDK candidate (RED4ext.SDK PR #241); adopt its native callback type and global function registration implementation. Fix the observed missing `CGlobalFunction_ctor` hash `0xFA6B24D0`. Candidate remains experimental pending upstream review and game testing.
 - Keep the 2.50-only optional Skip Breach bridge disabled on 2.51 until its native function is validated; report the unsupported runtime clearly.
 - Preserve the native and REDscript APIs, manifest schema, settings, profiles, locales and optional controller marker.
 - Separate the 2.51 semantic script validation bundle from the previous 2.50 bundle. Windows build and in-game validation pending.

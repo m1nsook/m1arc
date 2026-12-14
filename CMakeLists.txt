@@ -9,14 +9,16 @@ if(MSVC)
 endif()
 include(FetchContent)
 
-# Retain the tested SDK pin: it is newer than the SDK used by RED4ext 1.32.0.
-# Runtime.hpp still advertises 2.50, so Query declares the exact 2.51 file version.
+# Temporary 2.51 SDK candidate from upstream RED4ext.SDK PR #241.
+# The old CGlobalFunction constructor was inlined in 2.51; the full SDK
+# patch is required, not just a runtime override. Pin the reviewed candidate
+# by commit, never a moving branch. Replace with official SDK after validation.
 set(RED4EXT_HEADER_ONLY ON CACHE BOOL "" FORCE)
 set(RED4EXT_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
     red4ext_sdk
-    GIT_REPOSITORY https://github.com/wopss/RED4ext.SDK.git
-    GIT_TAG a34f0ad0a9e4f37cbe1fe001e4ff68c2949d0665
+    GIT_REPOSITORY https://github.com/alphanin9/RED4ext.SDK.git
+    GIT_TAG b7dcc7406965258dcf65539e6a753c4b910b94e6
 )
 FetchContent_Declare(
     nlohmann_json
