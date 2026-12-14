@@ -153,7 +153,7 @@ NativeSelector ResolveSelector() noexcept {
 }
 
 void SelectCell(RED4ext::IScriptable*,
-                RED4ext::CStackFrame* frame,bool* output,std::int64_t) {
+                RED4ext::CStackFrame* frame,bool* output,const RED4ext::rtti::IType*) {
     // Use the global native route rather than @addMethod on a game RTTI
     // class, which triggered RED4ext invalid native definitions at launch.
     RED4ext::WeakHandle<RED4ext::IScriptable> weakController;
@@ -229,7 +229,7 @@ void SelectCell(RED4ext::IScriptable*,
 // Unlike an internal RTTI selector dispatch, SendInput follows the ordinary
 // player pointer route; dispatch success is NOT acceptance in the game.
 void ClickAt(RED4ext::IScriptable*,
-             RED4ext::CStackFrame* frame,bool* output,std::int64_t) {
+             RED4ext::CStackFrame* frame,bool* output,const RED4ext::rtti::IType*) {
     RED4ext::WeakHandle<RED4ext::IScriptable> weakController;
     RED4ext::Vector2 normalized{};
     RED4ext::GetParameter(frame,&weakController);
@@ -298,7 +298,7 @@ void ClickAt(RED4ext::IScriptable*,
 }
 
 void AvailableNative(RED4ext::IScriptable*,
-                     RED4ext::CStackFrame* frame,bool* output,std::int64_t) {
+                     RED4ext::CStackFrame* frame,bool* output,const RED4ext::rtti::IType*) {
     frame->code++;
     if (output) *output=Available();
 }
@@ -307,7 +307,7 @@ void AvailableNative(RED4ext::IScriptable*,
 // Route addon traces only to its own registered, enabled mod's session log.
 // Keep a hard byte cap so malformed mods cannot flood the logger.
 void TraceNative(RED4ext::IScriptable*,
-                 RED4ext::CStackFrame* frame,bool* output,std::int64_t) {
+                 RED4ext::CStackFrame* frame,bool* output,const RED4ext::rtti::IType*) {
     RED4ext::CString message;
     RED4ext::GetParameter(frame,&message);
     frame->code++;
@@ -332,9 +332,11 @@ void Initialize() noexcept {
     HMODULE module=GetModuleHandleW(nullptr);
     wchar_t exe[MAX_PATH+1]{};
     const DWORD length=module ? GetModuleFileNameW(module,exe,MAX_PATH) : 0;
-    g_supportedGameVersion.store(
-        length>0 && length<MAX_PATH && ExactGameVersion(exe),
-        std::memory_order_release);
+    // Both optional routes remain restricted to the verified 2.50 build.
+    // Updating the framework runtime does not validate the legacy selector ABI.
+    const bool supported=length>0 && length<MAX_PATH && ExactGameVersion(exe);
+    g_supportedGameVersion.store(supported,std::memory_order_release);
+    if (!supported) g_status.store(SelectorStatus::UnsupportedVersion,std::memory_order_release);
 }
 bool Available() noexcept {
     // Missing Skip Breach manifest or its default-OFF setting => inert.
@@ -364,7 +366,7 @@ const char* StatusMessage() noexcept {
     case SelectorStatus::Ready:
         return "m1arc Breach: optional legacy selector resolved (no auto-input without enabled Skip Breach)";
     case SelectorStatus::UnsupportedVersion:
-        return "m1arc Skip Breach DISABLED: executable file version is not 3.0.88.46235 (2.5)";
+        return "m1arc Breach: optional input bridge unavailable on this executable (2.50-only; 2.51 validation pending)";
     case SelectorStatus::InvalidExecutable:
         return "m1arc Skip Breach DISABLED: unable to inspect the game executable";
     case SelectorStatus::SignatureNotFound:
@@ -382,7 +384,7 @@ void RegisterNative() noexcept {
 
     auto* available=RED4ext::CGlobalFunction::Create(
         "M1Arc_BreachInputAvailable","M1Arc_BreachInputAvailable",
-        reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&AvailableNative));
+        reinterpret_cast<RED4ext::NativeFunction<void*>>(&AvailableNative));
     available->flags=RED4ext::CBaseFunction::Flags{
         .isNative=true,.isStatic=true
     };
@@ -393,7 +395,7 @@ void RegisterNative() noexcept {
     // not invalidate the entire installed M1Arc.reds API at startup.
     auto* select=RED4ext::CGlobalFunction::Create(
         "M1Arc_BreachSelectCell","M1Arc_BreachSelectCell",
-        reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&SelectCell));
+        reinterpret_cast<RED4ext::NativeFunction<void*>>(&SelectCell));
     select->flags=RED4ext::CBaseFunction::Flags{
         .isNative=true,.isStatic=true
     };
@@ -406,7 +408,7 @@ void RegisterNative() noexcept {
     // Win32 helper. No OCR/CMD/other DLL; game handles normal UI clicks.
     auto* click=RED4ext::CGlobalFunction::Create(
         "M1Arc_BreachClickAt","M1Arc_BreachClickAt",
-        reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&ClickAt));
+        reinterpret_cast<RED4ext::NativeFunction<void*>>(&ClickAt));
     click->flags=RED4ext::CBaseFunction::Flags{
         .isNative=true,.isStatic=true
     };
@@ -419,7 +421,7 @@ void RegisterNative() noexcept {
     // Never modify the known-working core M1Arc.reds native definitions.
     auto* trace=RED4ext::CGlobalFunction::Create(
         "M1Arc_BreachTrace","M1Arc_BreachTrace",
-        reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&TraceNative));
+        reinterpret_cast<RED4ext::NativeFunction<void*>>(&TraceNative));
     trace->flags=RED4ext::CBaseFunction::Flags{
         .isNative=true,.isStatic=true
     };

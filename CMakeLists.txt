@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(M1Arc VERSION 1.1.1 LANGUAGES CXX)
+project(M1Arc VERSION 1.1.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,13 +9,16 @@ if(MSVC)
 endif()
 include(FetchContent)
 
-# Same RED4ext SDK pin as the saved native M1Core prototype.
+# Temporary 2.51 SDK candidate from upstream RED4ext.SDK PR #241.
+# The old CGlobalFunction constructor was inlined in 2.51; the full SDK
+# patch is required, not just a runtime override. Pin the reviewed candidate
+# by commit, never a moving branch. Replace with official SDK after validation.
 set(RED4EXT_HEADER_ONLY ON CACHE BOOL "" FORCE)
 set(RED4EXT_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
     red4ext_sdk
-    GIT_REPOSITORY https://github.com/wopss/RED4ext.SDK.git
-    GIT_TAG a34f0ad0a9e4f37cbe1fe001e4ff68c2949d0665
+    GIT_REPOSITORY https://github.com/alphanin9/RED4ext.SDK.git
+    GIT_TAG b7dcc7406965258dcf65539e6a753c4b910b94e6
 )
 FetchContent_Declare(
     nlohmann_json

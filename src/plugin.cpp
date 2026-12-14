@@ -36,12 +36,12 @@ using RED4ext::CString;
 using RED4ext::CStackFrame;
 using RED4ext::IScriptable;
 
-void Version(IScriptable*,CStackFrame* frame,CString* output,std::int64_t)
+void Version(IScriptable*,CStackFrame* frame,CString* output,const RED4ext::rtti::IType*)
 {
     frame->code++;
     if (output) *output=CString(M1ARC_BUILD_VERSION);
 }
-void Register(IScriptable*,CStackFrame* frame,bool* output,std::int64_t)
+void Register(IScriptable*,CStackFrame* frame,bool* output,const RED4ext::rtti::IType*)
 {
     CString id,title,definitions;
     RED4ext::GetParameter(frame,&id);
@@ -55,7 +55,7 @@ void Register(IScriptable*,CStackFrame* frame,bool* output,std::int64_t)
     } catch (...) {}
     if (output) *output=ok;
 }
-void GetValue(IScriptable*,CStackFrame* frame,CString* output,std::int64_t)
+void GetValue(IScriptable*,CStackFrame* frame,CString* output,const RED4ext::rtti::IType*)
 {
     CString mod,key;
     RED4ext::GetParameter(frame,&mod);
@@ -67,7 +67,7 @@ void GetValue(IScriptable*,CStackFrame* frame,CString* output,std::int64_t)
         *output=CString(value.c_str());
     }
 }
-void SetValue(IScriptable*,CStackFrame* frame,bool* output,std::int64_t)
+void SetValue(IScriptable*,CStackFrame* frame,bool* output,const RED4ext::rtti::IType*)
 {
     CString mod,key,value;
     RED4ext::GetParameter(frame,&mod);
@@ -84,7 +84,7 @@ void SetValue(IScriptable*,CStackFrame* frame,bool* output,std::int64_t)
 
 // Called by the owning REDscript mod from its ordinary update logic.
 // Actions do not execute code from JSON and are not persistent.
-void ConsumeAction(IScriptable*, CStackFrame* frame, bool* output, std::int64_t)
+void ConsumeAction(IScriptable*, CStackFrame* frame, bool* output, const RED4ext::rtti::IType*)
 {
     CString mod, action;
     RED4ext::GetParameter(frame, &mod);
@@ -93,7 +93,7 @@ void ConsumeAction(IScriptable*, CStackFrame* frame, bool* output, std::int64_t)
     if (output) *output = m1arc::Settings().ConsumeAction(mod.c_str(), action.c_str());
 }
 // Explicit mod diagnostics; never scans shared REDscript or RED4ext logs.
-void LogMod(IScriptable*,CStackFrame* frame,bool* output,std::int64_t)
+void LogMod(IScriptable*,CStackFrame* frame,bool* output,const RED4ext::rtti::IType*)
 {
     CString mod,level,message;
     RED4ext::GetParameter(frame,&mod);
@@ -107,7 +107,7 @@ void LogMod(IScriptable*,CStackFrame* frame,bool* output,std::int64_t)
     } catch (...) {}
     if (output) *output=ok;
 }
-void GetBool(IScriptable*, CStackFrame* frame, bool* output, std::int64_t)
+void GetBool(IScriptable*, CStackFrame* frame, bool* output, const RED4ext::rtti::IType*)
 {
     CString mod, key;
     RED4ext::GetParameter(frame, &mod);
@@ -117,7 +117,7 @@ void GetBool(IScriptable*, CStackFrame* frame, bool* output, std::int64_t)
     const auto value = m1arc::Settings().Get(mod.c_str(), key.c_str());
     *output = value && value->is_boolean() ? value->get<bool>() : false;
 }
-void GetInt(IScriptable*, CStackFrame* frame, std::int32_t* output, std::int64_t)
+void GetInt(IScriptable*, CStackFrame* frame, std::int32_t* output, const RED4ext::rtti::IType*)
 {
     CString mod, key;
     RED4ext::GetParameter(frame, &mod);
@@ -128,7 +128,7 @@ void GetInt(IScriptable*, CStackFrame* frame, std::int32_t* output, std::int64_t
     *output = value && value->is_number_integer()
         ? value->get<std::int32_t>() : 0;
 }
-void GetFloat(IScriptable*, CStackFrame* frame, float* output, std::int64_t)
+void GetFloat(IScriptable*, CStackFrame* frame, float* output, const RED4ext::rtti::IType*)
 {
     CString mod, key;
     RED4ext::GetParameter(frame, &mod);
@@ -143,7 +143,7 @@ void GetFloat(IScriptable*, CStackFrame* frame, float* output, std::int64_t)
         std::abs(number) <= std::numeric_limits<float>::max())
         *output = static_cast<float>(number);
 }
-void GetString(IScriptable*, CStackFrame* frame, CString* output, std::int64_t)
+void GetString(IScriptable*, CStackFrame* frame, CString* output, const RED4ext::rtti::IType*)
 {
     CString mod, key;
     RED4ext::GetParameter(frame, &mod);
@@ -155,12 +155,12 @@ void GetString(IScriptable*, CStackFrame* frame, CString* output, std::int64_t)
         ? value->get<std::string>() : std::string{};
     *output = CString(text.c_str());
 }
-void Revision(IScriptable*, CStackFrame* frame, std::int32_t* output, std::int64_t)
+void Revision(IScriptable*, CStackFrame* frame, std::int32_t* output, const RED4ext::rtti::IType*)
 {
     frame->code++;
     if (output) *output = m1arc::Store().Revision();
 }
-void SetBool(IScriptable*, CStackFrame* frame, bool* output, std::int64_t)
+void SetBool(IScriptable*, CStackFrame* frame, bool* output, const RED4ext::rtti::IType*)
 {
     CString mod, key;
     bool value = false;
@@ -170,7 +170,7 @@ void SetBool(IScriptable*, CStackFrame* frame, bool* output, std::int64_t)
     frame->code++;
     if (output) *output = m1arc::Settings().Set(mod.c_str(), key.c_str(), value);
 }
-void SetInt(IScriptable*, CStackFrame* frame, bool* output, std::int64_t)
+void SetInt(IScriptable*, CStackFrame* frame, bool* output, const RED4ext::rtti::IType*)
 {
     CString mod, key;
     std::int32_t value = 0;
@@ -180,7 +180,7 @@ void SetInt(IScriptable*, CStackFrame* frame, bool* output, std::int64_t)
     frame->code++;
     if (output) *output = m1arc::Settings().Set(mod.c_str(), key.c_str(), value);
 }
-void SetFloat(IScriptable*, CStackFrame* frame, bool* output, std::int64_t)
+void SetFloat(IScriptable*, CStackFrame* frame, bool* output, const RED4ext::rtti::IType*)
 {
     CString mod, key;
     float value = 0.0f;
@@ -190,7 +190,7 @@ void SetFloat(IScriptable*, CStackFrame* frame, bool* output, std::int64_t)
     frame->code++;
     if (output) *output = m1arc::Settings().Set(mod.c_str(), key.c_str(), value);
 }
-void SetString(IScriptable*, CStackFrame* frame, bool* output, std::int64_t)
+void SetString(IScriptable*, CStackFrame* frame, bool* output, const RED4ext::rtti::IType*)
 {
     CString mod, key, value;
     RED4ext::GetParameter(frame, &mod);
@@ -200,7 +200,7 @@ void SetString(IScriptable*, CStackFrame* frame, bool* output, std::int64_t)
     if (output) *output = m1arc::Settings().Set(mod.c_str(), key.c_str(), std::string(value.c_str()));
 }
 
-void ResetValue(IScriptable*,CStackFrame* frame,bool* output,std::int64_t)
+void ResetValue(IScriptable*,CStackFrame* frame,bool* output,const RED4ext::rtti::IType*)
 {
     CString mod,key;
     RED4ext::GetParameter(frame,&mod);
@@ -208,28 +208,28 @@ void ResetValue(IScriptable*,CStackFrame* frame,bool* output,std::int64_t)
     frame->code++;
     if (output) *output=m1arc::Settings().Reset(mod.c_str(),key.c_str());
 }
-void ResetMod(IScriptable*,CStackFrame* frame,bool* output,std::int64_t)
+void ResetMod(IScriptable*,CStackFrame* frame,bool* output,const RED4ext::rtti::IType*)
 {
     CString mod;
     RED4ext::GetParameter(frame,&mod);
     frame->code++;
     if (output) *output=m1arc::Settings().ResetMod(mod.c_str());
 }
-void SaveProfile(IScriptable*,CStackFrame* frame,bool* output,std::int64_t)
+void SaveProfile(IScriptable*,CStackFrame* frame,bool* output,const RED4ext::rtti::IType*)
 {
     CString name;
     RED4ext::GetParameter(frame,&name);
     frame->code++;
     if (output) *output=m1arc::Settings().SaveProfile(name.c_str());
 }
-void LoadProfile(IScriptable*,CStackFrame* frame,bool* output,std::int64_t)
+void LoadProfile(IScriptable*,CStackFrame* frame,bool* output,const RED4ext::rtti::IType*)
 {
     CString name;
     RED4ext::GetParameter(frame,&name);
     frame->code++;
     if (output) *output=m1arc::Settings().LoadProfile(name.c_str());
 }
-void DeleteProfile(IScriptable*,CStackFrame* frame,bool* output,std::int64_t)
+void DeleteProfile(IScriptable*,CStackFrame* frame,bool* output,const RED4ext::rtti::IType*)
 {
     CString name;
     RED4ext::GetParameter(frame,&name);
@@ -255,7 +255,7 @@ void PostRegisterTypes()
     auto* rtti=RED4ext::CRTTISystem::Get();
     if (!rtti) return;
     const auto add=[&](const char* name,
-                       RED4ext::ScriptingFunction_t<void*> callback,
+                       RED4ext::NativeFunction<void*> callback,
                        const char* type,const char* const* args,
                        std::size_t count) {
         auto* fn=RED4ext::CGlobalFunction::Create(name,name,callback);
@@ -272,21 +272,21 @@ void PostRegisterTypes()
     const char* three[]={"modId","settingId","payload"};
     const char* registerArgs[]={"modId","displayName","schemaJson"};
     const char* logArgs[]={"modId","level","message"};
-    add("M1Arc_Log",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&LogMod),"Bool",logArgs,3);
+    add("M1Arc_Log",reinterpret_cast<RED4ext::NativeFunction<void*>>(&LogMod),"Bool",logArgs,3);
 
-    add("M1Arc_Version",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&Version),"String",nullptr,0);
-    add("M1Arc_RegisterJson",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&Register),"Bool",registerArgs,3);
-    add("M1Arc_GetJson",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&GetValue),"String",two,2);
-    add("M1Arc_ConsumeAction",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&ConsumeAction),"Bool",two,2);
-    add("M1Arc_GetBool",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&GetBool),"Bool",two,2);
-    add("M1Arc_GetInt",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&GetInt),"Int32",two,2);
-    add("M1Arc_GetFloat",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&GetFloat),"Float",two,2);
-    add("M1Arc_GetString",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&GetString),"String",two,2);
-    add("M1Arc_Revision",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&Revision),"Int32",nullptr,0);
-    add("M1Arc_SetJson",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&SetValue),"Bool",three,3);
+    add("M1Arc_Version",reinterpret_cast<RED4ext::NativeFunction<void*>>(&Version),"String",nullptr,0);
+    add("M1Arc_RegisterJson",reinterpret_cast<RED4ext::NativeFunction<void*>>(&Register),"Bool",registerArgs,3);
+    add("M1Arc_GetJson",reinterpret_cast<RED4ext::NativeFunction<void*>>(&GetValue),"String",two,2);
+    add("M1Arc_ConsumeAction",reinterpret_cast<RED4ext::NativeFunction<void*>>(&ConsumeAction),"Bool",two,2);
+    add("M1Arc_GetBool",reinterpret_cast<RED4ext::NativeFunction<void*>>(&GetBool),"Bool",two,2);
+    add("M1Arc_GetInt",reinterpret_cast<RED4ext::NativeFunction<void*>>(&GetInt),"Int32",two,2);
+    add("M1Arc_GetFloat",reinterpret_cast<RED4ext::NativeFunction<void*>>(&GetFloat),"Float",two,2);
+    add("M1Arc_GetString",reinterpret_cast<RED4ext::NativeFunction<void*>>(&GetString),"String",two,2);
+    add("M1Arc_Revision",reinterpret_cast<RED4ext::NativeFunction<void*>>(&Revision),"Int32",nullptr,0);
+    add("M1Arc_SetJson",reinterpret_cast<RED4ext::NativeFunction<void*>>(&SetValue),"Bool",three,3);
     // Typed setters keep REDscript consumers free from hand-escaped JSON.
     const auto addTypedSetter=[&](const char* name,
-                                  RED4ext::ScriptingFunction_t<void*> callback,
+                                  RED4ext::NativeFunction<void*> callback,
                                   const char* valueType) {
         auto* fn=RED4ext::CGlobalFunction::Create(name,name,callback);
         fn->flags=RED4ext::CBaseFunction::Flags{
@@ -298,16 +298,16 @@ void PostRegisterTypes()
         fn->AddParam(valueType,"value");
         rtti->RegisterFunction(fn);
     };
-    addTypedSetter("M1Arc_SetBool",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&SetBool),"Bool");
-    addTypedSetter("M1Arc_SetInt",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&SetInt),"Int32");
-    addTypedSetter("M1Arc_SetFloat",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&SetFloat),"Float");
-    addTypedSetter("M1Arc_SetString",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&SetString),"String");
+    addTypedSetter("M1Arc_SetBool",reinterpret_cast<RED4ext::NativeFunction<void*>>(&SetBool),"Bool");
+    addTypedSetter("M1Arc_SetInt",reinterpret_cast<RED4ext::NativeFunction<void*>>(&SetInt),"Int32");
+    addTypedSetter("M1Arc_SetFloat",reinterpret_cast<RED4ext::NativeFunction<void*>>(&SetFloat),"Float");
+    addTypedSetter("M1Arc_SetString",reinterpret_cast<RED4ext::NativeFunction<void*>>(&SetString),"String");
 
-    add("M1Arc_ResetSetting",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&ResetValue),"Bool",two,2);
-    add("M1Arc_ResetMod",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&ResetMod),"Bool",one,1);
-    add("M1Arc_SaveProfile",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&SaveProfile),"Bool",one,1);
-    add("M1Arc_LoadProfile",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&LoadProfile),"Bool",one,1);
-    add("M1Arc_DeleteProfile",reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&DeleteProfile),"Bool",one,1);
+    add("M1Arc_ResetSetting",reinterpret_cast<RED4ext::NativeFunction<void*>>(&ResetValue),"Bool",two,2);
+    add("M1Arc_ResetMod",reinterpret_cast<RED4ext::NativeFunction<void*>>(&ResetMod),"Bool",one,1);
+    add("M1Arc_SaveProfile",reinterpret_cast<RED4ext::NativeFunction<void*>>(&SaveProfile),"Bool",one,1);
+    add("M1Arc_LoadProfile",reinterpret_cast<RED4ext::NativeFunction<void*>>(&LoadProfile),"Bool",one,1);
+    add("M1Arc_DeleteProfile",reinterpret_cast<RED4ext::NativeFunction<void*>>(&DeleteProfile),"Bool",one,1);
     // Optional, strictly version-gated game controller selection bridge.
     m1arc::breach::RegisterNative();
 }
@@ -442,7 +442,8 @@ RED4EXT_C_EXPORT void RED4EXT_CALL Query(RED4ext::v1::PluginInfo* info)
     info->name=L"m1arc";
     info->author=L"MISO";
     info->version=RED4EXT_V1_SEMVER(M1ARC_VERSION_MAJOR, M1ARC_VERSION_MINOR, M1ARC_VERSION_PATCH);
-    info->runtime=RED4EXT_V1_RUNTIME_VERSION_LATEST;
+    // Explicit runtime from the 2.51 SDK candidate; no runtime independence.
+    info->runtime=RED4EXT_V1_RUNTIME_VERSION_2_51;
     info->sdk=RED4EXT_V1_SDK_VERSION_CURRENT;
 }
 RED4EXT_C_EXPORT std::uint32_t RED4EXT_CALL Supports()

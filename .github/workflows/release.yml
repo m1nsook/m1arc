@@ -82,8 +82,8 @@ jobs:
       - name: Check M1 Arc REDscript declarations with pinned upstream CLI
         shell: pwsh
         env:
-          REDSCRIPT_GAME_BUNDLE_URL: ${{ secrets.REDSCRIPT_GAME_BUNDLE_URL }}
-          REDSCRIPT_GAME_BUNDLE_SHA256: ${{ secrets.REDSCRIPT_GAME_BUNDLE_SHA256 }}
+          REDSCRIPT_GAME_BUNDLE_251_URL: ${{ secrets.REDSCRIPT_GAME_BUNDLE_251_URL }}
+          REDSCRIPT_GAME_BUNDLE_251_SHA256: ${{ secrets.REDSCRIPT_GAME_BUNDLE_251_SHA256 }}
         run: |
           ./scripts/check_redscript_cli.ps1 -SourceRoots @("r6/scripts/m1arc")
           if ($LASTEXITCODE -ne 0) { throw "REDscript CLI checks failed" }
@@ -278,9 +278,9 @@ jobs:
           $notes = @'
           ## M1 Arc {tag}
 
-          Native RED4ext settings module for Cyberpunk 2077 2.50.
+          Native RED4ext settings module for Cyberpunk 2077 2.51.
 
-          **Requirements:** RED4ext and REDscript.
+          **Requirements:** RED4ext 1.32.0 and REDscript.
 
           **Install:** extract the contents of `m1arc-{tag}-game-root.zip`
           into the Cyberpunk 2077 game folder (the directory containing
