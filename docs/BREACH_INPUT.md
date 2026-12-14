@@ -1,5 +1,7 @@
 # Breach Protocol input bridges (experimental)
 
+**Cyberpunk 2077 2.51 / M1 Arc 1.1.2:** both optional input routes remain gated to the verified 2.50 executable. Native declarations remain registered for existing addons, but the availability check returns false on 2.51. Do not remove the version guard or reuse the 2.50 signature without confirming the new function and ABI against the 2.51 executable. Core M1 Arc settings do not depend on these routes.
+
 M1 Arc (native RED4ext C++) contains two different hacking input routes:
 
 - **Game-native selector (active Skip Breach route):** `M1Arc_BreachSelectCell(controller, Vector2(row,col))` calls a game 2.5 function found by a guarded signature scan. The previous test acknowledged all selections on the second board; earlier first-board attempts occurred before UI readiness and were not acknowledged.

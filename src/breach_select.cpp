@@ -332,9 +332,11 @@ void Initialize() noexcept {
     HMODULE module=GetModuleHandleW(nullptr);
     wchar_t exe[MAX_PATH+1]{};
     const DWORD length=module ? GetModuleFileNameW(module,exe,MAX_PATH) : 0;
-    g_supportedGameVersion.store(
-        length>0 && length<MAX_PATH && ExactGameVersion(exe),
-        std::memory_order_release);
+    // Both optional routes remain restricted to the verified 2.50 build.
+    // Updating the framework runtime does not validate the legacy selector ABI.
+    const bool supported=length>0 && length<MAX_PATH && ExactGameVersion(exe);
+    g_supportedGameVersion.store(supported,std::memory_order_release);
+    if (!supported) g_status.store(SelectorStatus::UnsupportedVersion,std::memory_order_release);
 }
 bool Available() noexcept {
     // Missing Skip Breach manifest or its default-OFF setting => inert.
@@ -364,7 +366,7 @@ const char* StatusMessage() noexcept {
     case SelectorStatus::Ready:
         return "m1arc Breach: optional legacy selector resolved (no auto-input without enabled Skip Breach)";
     case SelectorStatus::UnsupportedVersion:
-        return "m1arc Skip Breach DISABLED: executable file version is not 3.0.88.46235 (2.5)";
+        return "m1arc Breach: optional input bridge unavailable on this executable (2.50-only; 2.51 validation pending)";
     case SelectorStatus::InvalidExecutable:
         return "m1arc Skip Breach DISABLED: unable to inspect the game executable";
     case SelectorStatus::SignatureNotFound:

@@ -9,12 +9,14 @@ Native in-game settings menu for Cyberpunk 2077 mods, built with RED4ext and Dea
 
 ## Requirements
 
-- Cyberpunk 2077 2.50
-- RED4ext 1.31.1
+- Cyberpunk 2077 2.51
+- RED4ext 1.32.0
 - REDscript
 - [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe) if needed
 
 M1 Arc is a configuration framework. Install compatible mods and their individual requirements to access gameplay features. CET is not required by the framework itself.
+
+For Cyberpunk 2077 2.50, keep M1 Arc 1.1.1 with RED4ext 1.31.1. The 1.1.2 build targets 2.51 explicitly; in-game validation is required before release. The optional Skip Breach input bridge remains disabled on 2.51 until its game-specific selector is verified. Existing native declarations and manifest format are unchanged.
 
 ## Updating
 
@@ -30,7 +32,7 @@ Press **Ctrl + Shift + F11** in the focused game to reopen shortcut setup. With 
 
 ### Experimental Gamepad Support
 
-Gamepad support is excluded from normal operation. Install the optional **M1 Arc Controller Experiment** ZIP over the game root after installing the main 1.1.1 package. It contains only:
+Gamepad support is excluded from normal operation. Install the optional **M1 Arc Controller Experiment** ZIP over the game root after installing the matching main package. It contains only:
 
 ```text
 red4ext/plugins/m1arc/controller-experiment.enable

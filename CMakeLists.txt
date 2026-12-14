@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(M1Arc VERSION 1.1.1 LANGUAGES CXX)
+project(M1Arc VERSION 1.1.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,7 +9,8 @@ if(MSVC)
 endif()
 include(FetchContent)
 
-# Same RED4ext SDK pin as the saved native M1Core prototype.
+# Retain the tested SDK pin: it is newer than the SDK used by RED4ext 1.32.0.
+# Runtime.hpp still advertises 2.50, so Query declares the exact 2.51 file version.
 set(RED4EXT_HEADER_ONLY ON CACHE BOOL "" FORCE)
 set(RED4EXT_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(

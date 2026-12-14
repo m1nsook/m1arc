@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.1.1 — Unreleased
+## 1.1.2 — Unreleased
+
+- Target Cyberpunk 2077 2.51 (executable 3.0.88.65183) and RED4ext 1.32.0 explicitly, retaining the existing SDK pin.
+- Keep the 2.50-only optional Skip Breach bridge disabled on 2.51 until its native function is validated; report the unsupported runtime clearly.
+- Preserve the native and REDscript APIs, manifest schema, settings, profiles, locales and optional controller marker.
+- Separate the 2.51 semantic script validation bundle from the previous 2.50 bundle. Windows build and in-game validation pending.
+
+## 1.1.1
 
 - Add local per-session framework and per-mod disk logs under red4ext/logs/m1arc-logs, with bounded output.
 - Improve system and graphics diagnostic readability, including DXGI fullscreen state and estimated borderless mode. Route optional Skip Breach traces to its own mod log.

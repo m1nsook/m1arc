@@ -67,8 +67,8 @@ jobs:
       - name: Check M1 Arc REDscript declarations with pinned upstream CLI
         shell: pwsh
         env:
-          REDSCRIPT_GAME_BUNDLE_URL: ${{ secrets.REDSCRIPT_GAME_BUNDLE_URL }}
-          REDSCRIPT_GAME_BUNDLE_SHA256: ${{ secrets.REDSCRIPT_GAME_BUNDLE_SHA256 }}
+          REDSCRIPT_GAME_BUNDLE_251_URL: ${{ secrets.REDSCRIPT_GAME_BUNDLE_251_URL }}
+          REDSCRIPT_GAME_BUNDLE_251_SHA256: ${{ secrets.REDSCRIPT_GAME_BUNDLE_251_SHA256 }}
         run: |
           ./scripts/check_redscript_cli.ps1 -SourceRoots @("r6/scripts/m1arc")
           if ($LASTEXITCODE -ne 0) { throw "REDscript CLI checks failed" }
@@ -137,7 +137,7 @@ jobs:
         if: env.DEVELOPMENT_ARTIFACTS == 'true'
         shell: pwsh
         run: |
-          $zip = "m1arc-1.1.1-dev-${{ github.run_number }}-game-root.zip"
+          $zip = "m1arc-1.1.2-dev-${{ github.run_number }}-game-root.zip"
           Compress-Archive -Path package/red4ext,package/r6 -DestinationPath $zip
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip))
@@ -152,8 +152,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: env.DEVELOPMENT_ARTIFACTS == 'true'
         with:
-          name: m1arc-1.1.1-development-installation
-          path: m1arc-1.1.1-dev-*-game-root.zip
+          name: m1arc-1.1.2-development-installation
+          path: m1arc-1.1.2-dev-*-game-root.zip
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v4
@@ -176,7 +176,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force validation | Out-Null
           @(
-            '# M1 Arc 1.1.1 development validation'
+            '# M1 Arc 1.1.2 development validation'
             ''
             '- Ref: ${{ github.ref }}'
             '- Commit: ${{ github.sha }}'

@@ -44,23 +44,23 @@ if ($summary) {
 
 # Requires *both* secrets set on the repository. Never place the vanilla
 # final.redscripts bundle in a public tree or publish compiler output.
-$bundleUrl = $env:REDSCRIPT_GAME_BUNDLE_URL
-$bundleSha = $env:REDSCRIPT_GAME_BUNDLE_SHA256
+$bundleUrl = $env:REDSCRIPT_GAME_BUNDLE_251_URL
+$bundleSha = $env:REDSCRIPT_GAME_BUNDLE_251_SHA256
 if ([string]::IsNullOrWhiteSpace($bundleUrl) -and [string]::IsNullOrWhiteSpace($bundleSha)) {
-  Write-Warning "Semantic REDscript lint/compile SKIPPED: no private 2.5 vanilla final.redscripts supplied."
+  Write-Warning "Semantic REDscript lint/compile SKIPPED: no private 2.51 vanilla final.redscripts supplied."
   if ($summary) {
     Add-Content $summary "- Semantic lint + compiler output: **not run — private game bundle not configured**."
   }
   exit 0
 }
 if ([string]::IsNullOrWhiteSpace($bundleUrl) -or [string]::IsNullOrWhiteSpace($bundleSha)) {
-  throw "Configure BOTH REDSCRIPT_GAME_BUNDLE_URL and REDSCRIPT_GAME_BUNDLE_SHA256 secrets"
+  throw "Configure BOTH REDSCRIPT_GAME_BUNDLE_251_URL and REDSCRIPT_GAME_BUNDLE_251_SHA256 secrets"
 }
 if (!$bundleUrl.StartsWith("https://", [System.StringComparison]::OrdinalIgnoreCase)) {
-  throw "REDSCRIPT_GAME_BUNDLE_URL must be HTTPS"
+  throw "REDSCRIPT_GAME_BUNDLE_251_URL must be HTTPS"
 }
 if ($bundleSha -notmatch '^[a-fA-F0-9]{64}$') {
-  throw "REDSCRIPT_GAME_BUNDLE_SHA256 must be 64 hex digits"
+  throw "REDSCRIPT_GAME_BUNDLE_251_SHA256 must be 64 hex digits"
 }
 
 $bundle = Join-Path $toolDir "final.redscripts"
@@ -73,7 +73,7 @@ if ($actualBundleSha -ne $bundleSha.ToLowerInvariant()) {
 $sourceArgs = @()
 foreach ($root in $SourceRoots) { $sourceArgs += @("-s", $root) }
 
-Write-Host "Running semantic REDscript lint against exact, verified vanilla 2.5 bundle"
+Write-Host "Running semantic REDscript lint against exact, verified vanilla 2.51 bundle"
 & $exe lint @sourceArgs -b $bundle --runtime-compatible
 if ($LASTEXITCODE -ne 0) { throw "REDscript semantic lint failed" }
 
